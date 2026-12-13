@@ -1,0 +1,1 @@
+Standalone C++ SQLite test passed in Linux; JUCE integration not compiled.

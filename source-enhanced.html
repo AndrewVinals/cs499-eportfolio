@@ -1,0 +1,1827 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Final source code | Andrew Vinals</title>
+<meta name="description" content="AetherMix v1.0 with all three enhancements. The README explains how to build and test it.">
+<link rel="icon" href="images/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap"><a class="name" href="index.html">Andrew Vinals</a>
+<nav aria-label="Main"><a href="index.html">Self-assessment</a><a href="code-review.html">Code review</a><a href="artifact.html">Original artifact</a><a href="enhancement-1.html">Software design</a><a href="enhancement-2.html">Algorithms</a><a href="enhancement-3.html">Databases</a><a href="outcomes.html">Outcomes</a></nav></div></header>
+<main id="main">
+<div class="wrap source"><h1>Final source code</h1><p>AetherMix v1.0 with all three enhancements. The README explains how to build and test it.</p><p><a class="button" href="files/downloads/aethermix-enhanced.zip">Download all files</a></p>
+<nav class="contents" aria-label="Files on this page"><ul><li><a href="#readme-md">README.md</a></li><li><a href="#cmakelists-txt">CMakeLists.txt</a></li><li><a href="#source-parameters-h">Source/Parameters.h</a></li><li><a href="#source-plugineditor-cpp">Source/PluginEditor.cpp</a></li><li><a href="#source-plugineditor-h">Source/PluginEditor.h</a></li><li><a href="#source-pluginprocessor-cpp">Source/PluginProcessor.cpp</a></li><li><a href="#source-pluginprocessor-h">Source/PluginProcessor.h</a></li><li><a href="#source-analysis-bandenergymeter-h">Source/analysis/BandEnergyMeter.h</a></li><li><a href="#source-analysis-maskingdetector-cpp">Source/analysis/MaskingDetector.cpp</a></li><li><a href="#source-analysis-maskingdetector-h">Source/analysis/MaskingDetector.h</a></li><li><a href="#source-analysis-samplefifo-h">Source/analysis/SampleFifo.h</a></li><li><a href="#source-analysis-spectrumanalyser-cpp">Source/analysis/SpectrumAnalyser.cpp</a></li><li><a href="#source-analysis-spectrumanalyser-h">Source/analysis/SpectrumAnalyser.h</a></li><li><a href="#source-data-presetstore-cpp">Source/data/PresetStore.cpp</a></li><li><a href="#source-data-presetstore-h">Source/data/PresetStore.h</a></li><li><a href="#source-dsp-channelstrip-cpp">Source/dsp/ChannelStrip.cpp</a></li><li><a href="#source-dsp-channelstrip-h">Source/dsp/ChannelStrip.h</a></li><li><a href="#tests-harness-cpp">Tests/Harness.cpp</a></li><li><a href="#tests-hosttest-cpp">Tests/HostTest.cpp</a></li><li><a href="#tests-unittests-cpp">Tests/UnitTests.cpp</a></li></ul></nav>
+<section id="readme-md"><h2>README.md</h2><p><a href="files/enhanced/README.md" download>Download this file</a></p><pre tabindex="0" aria-label="README.md"><code># AetherMix
+
+A stereo VST3 mixing plugin in C++20 and JUCE 8: three-band EQ, saturation, compression, wet/dry mix,
+output spectrum, side-chain overlap detection, and a local SQLite preset and analysis store.
+This is the featured artifact of a CS 499 capstone ePortfolio. It is an independent project and is not
+affiliated with any commercial plugin vendor.
+
+The &quot;Analyze + Apply&quot; assistant is a small set of fixed rules driven by input level. It is not machine learning.
+
+## Build and test (Windows)
+
+Needs Visual Studio with *Desktop development with C++*, CMake 3.22 or later, Git, and internet access for the
+first configure, which downloads JUCE 8.0.10 and SQLite 3.55.0 (checked against its published SHA3-256).
+
+```powershell
+cmake -S . -B build -A x64
+cmake --build build --config Release
+ctest --test-dir build -C Release --output-on-failure
+```
+
+To use the plugin, copy the whole `build/AetherMix_artefacts/Release/VST3/AetherMix.vst3` folder to
+`C:\Program Files\Common Files\VST3\` and rescan in your DAW. To use overlap detection, route another
+track to AetherMix's side-chain input.
+
+## Layout
+
+| Path | Responsibility | Thread |
+|---|---|---|
+| `Source/PluginProcessor.*` | JUCE entry point, bus layout, session state | audio + message |
+| `Source/PluginEditor.*` | Interface | message |
+| `Source/Parameters.h` | The one definition of every parameter and its range | any |
+| `Source/dsp/ChannelStrip.*` | EQ, saturation, compression, gain | audio |
+| `Source/analysis/BandEnergyMeter.h` | Three-band energy from one-pole filters | audio |
+| `Source/analysis/SampleFifo.h` | Wait-free ring buffer between the threads | both |
+| `Source/analysis/SpectrumAnalyser.*` | 4096-point FFT reduced to third-octave bands | message |
+| `Source/analysis/MaskingDetector.*` | Ranks bands where two tracks overlap | message |
+| `Source/data/PresetStore.*` | SQLite schema, validation, migration | message only |
+| `Tests/` | Unit, regression, allocation, host and benchmark programs | |
+
+## What the tests establish
+
+- `unit`: analysis accuracy at 44.1, 48 and 96 kHz; ring-buffer ordering across threads; oversized blocks;
+  hostile session data; database validation, rollback, locking, corruption and migration; editor layout.
+- `audio_unchanged_*`: the enhanced plugin renders the same audio as the untouched v0.2 baseline
+  (`Tests/baseline_v0_2`) with every stage active and settings held constant.
+- `no_audio_thread_allocations`: no heap allocation in 1,000 callbacks. Needs the Debug configuration.
+- `vst3_host`: the built VST3 loads, processes, restores state and opens its editor in a JUCE host.
+
+`HarnessOriginal bench` and `HarnessEnhanced bench` time the two versions.
+
+## Known limitations
+
+- Not yet tested in a commercial DAW, and not code-signed.
+- EQ, compressor and drive changes apply per host block, so fast automation may be audible. Input, output and mix are smoothed.
+- Overlap detection compares band levels. It is not a psychoacoustic masking model, and it suggests nothing automatically.
+- Below about 60 Hz a third-octave band is close to one FFT bin, so low bands are approximate.
+
+## Licensing
+
+SQLite is public domain. JUCE is licensed separately (AGPLv3 or a JUCE licence); review its terms before
+distributing builds.
+</code></pre></section>
+<section id="cmakelists-txt"><h2>CMakeLists.txt</h2><p><a href="files/enhanced/CMakeLists.txt" download>Download this file</a></p><pre tabindex="0" aria-label="CMakeLists.txt"><code>cmake_minimum_required(VERSION 3.22)
+project(AetherMix VERSION 1.0.0 LANGUAGES C CXX)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+option(AETHERMIX_BUILD_TESTS &quot;Build unit, regression and benchmark programs&quot; ON)
+
+include(FetchContent)
+FetchContent_Declare(JUCE GIT_REPOSITORY https://github.com/juce-framework/JUCE.git GIT_TAG 8.0.10 GIT_SHALLOW TRUE)
+# SQLite is public domain. The hash is the SHA3-256 published on sqlite.org/download.html.
+FetchContent_Declare(sqlite
+    URL https://sqlite.org/2026/sqlite-amalgamation-3550000.zip
+    URL_HASH SHA3_256=d1ae05ff834bde94ce8d795034d3727ea12fae09711b96703539ba580b824214)
+FetchContent_MakeAvailable(JUCE sqlite)
+add_library(aethermix_sqlite STATIC ${sqlite_SOURCE_DIR}/sqlite3.c)
+target_include_directories(aethermix_sqlite SYSTEM PUBLIC ${sqlite_SOURCE_DIR})
+target_compile_definitions(aethermix_sqlite PRIVATE SQLITE_OMIT_LOAD_EXTENSION SQLITE_DQS=0)
+set_target_properties(aethermix_sqlite PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+set(AETHERMIX_SOURCES
+    Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/dsp/ChannelStrip.cpp
+    Source/analysis/MaskingDetector.cpp Source/analysis/SpectrumAnalyser.cpp Source/data/PresetStore.cpp)
+list(TRANSFORM AETHERMIX_SOURCES PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/)
+set(AETHERMIX_JUCE juce::juce_audio_utils juce::juce_dsp juce::juce_gui_extra juce::juce_recommended_config_flags)
+
+juce_add_plugin(AetherMix COMPANY_NAME &quot;Aether Audio&quot; BUNDLE_ID &quot;com.aetheraudio.aethermix&quot;
+    PLUGIN_MANUFACTURER_CODE Aeth PLUGIN_CODE Aem1 FORMATS VST3 PRODUCT_NAME &quot;AetherMix&quot;
+    IS_SYNTH FALSE NEEDS_MIDI_INPUT FALSE NEEDS_MIDI_OUTPUT FALSE COPY_PLUGIN_AFTER_BUILD FALSE)
+juce_generate_juce_header(AetherMix)
+target_sources(AetherMix PRIVATE ${AETHERMIX_SOURCES})
+target_include_directories(AetherMix PRIVATE Source)
+target_compile_definitions(AetherMix PUBLIC JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+target_link_libraries(AetherMix PRIVATE aethermix_sqlite ${AETHERMIX_JUCE} juce::juce_recommended_warning_flags)
+
+if(AETHERMIX_BUILD_TESTS)
+    enable_testing()
+    # Console programs that compile the plugin sources directly, so no DAW is needed.
+    function(aethermix_test_program name)
+        juce_add_console_app(${name} PRODUCT_NAME ${name})
+        juce_generate_juce_header(${name})
+        target_sources(${name} PRIVATE ${ARGN})
+        target_compile_definitions(${name} PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODAL_LOOPS_PERMITTED=1)
+        target_link_libraries(${name} PRIVATE aethermix_sqlite ${AETHERMIX_JUCE})
+    endfunction()
+
+    aethermix_test_program(UnitTests Tests/UnitTests.cpp ${AETHERMIX_SOURCES})
+    target_include_directories(UnitTests PRIVATE Source)
+    # The same harness is built twice: against the untouched v0.2 baseline and the enhanced plugin.
+    aethermix_test_program(HarnessEnhanced Tests/Harness.cpp ${AETHERMIX_SOURCES})
+    target_include_directories(HarnessEnhanced PRIVATE Source)
+    aethermix_test_program(HarnessOriginal Tests/Harness.cpp
+        Tests/baseline_v0_2/PluginProcessor.cpp Tests/baseline_v0_2/PluginEditor.cpp)
+    target_include_directories(HarnessOriginal PRIVATE Tests/baseline_v0_2)
+
+    aethermix_test_program(HostTest Tests/HostTest.cpp)
+    target_compile_definitions(HostTest PRIVATE JUCE_PLUGINHOST_VST3=1)
+    add_dependencies(HostTest AetherMix_VST3)
+
+    add_test(NAME unit COMMAND UnitTests)
+    add_test(NAME vst3_host COMMAND HostTest &quot;$&lt;TARGET_FILE:AetherMix_VST3&gt;&quot;)
+    foreach(rate 44100 48000 96000)
+        add_test(NAME render_original_${rate} COMMAND HarnessOriginal render original_${rate}.raw ${rate} 512)
+        add_test(NAME render_enhanced_${rate} COMMAND HarnessEnhanced render enhanced_${rate}.raw ${rate} 512)
+        add_test(NAME audio_unchanged_${rate} COMMAND HarnessEnhanced compare original_${rate}.raw enhanced_${rate}.raw)
+        set_tests_properties(render_original_${rate} render_enhanced_${rate} PROPERTIES FIXTURES_SETUP audio_${rate})
+        set_tests_properties(audio_unchanged_${rate} PROPERTIES FIXTURES_REQUIRED audio_${rate})
+    endforeach()
+    # Needs the MSVC debug runtime; reported as skipped in other builds.
+    add_test(NAME no_audio_thread_allocations COMMAND HarnessEnhanced allocs 0)
+    set_tests_properties(no_audio_thread_allocations PROPERTIES SKIP_RETURN_CODE 77)
+endif()
+</code></pre></section>
+<section id="source-parameters-h"><h2>Source/Parameters.h</h2><p><a href="files/enhanced/Source/Parameters.h" download>Download this file</a></p><pre tabindex="0" aria-label="Source/Parameters.h"><code>#pragma once
+#include &lt;array&gt;
+#include &lt;string_view&gt;
+
+// Single definition of every automatable parameter. The processor layout, the editor
+// and the preset database all read this table, so ranges cannot drift apart.
+struct ParameterSpec {
+    const char* id;
+    const char* name;
+    const char* label;
+    float minimum, maximum, initial, step;
+};
+
+inline constexpr std::array&lt;ParameterSpec, 11&gt; parameterSpecs {{
+    {&quot;input&quot;,     &quot;Input Gain dB&quot;,           &quot;INPUT&quot;,     -24.0f,  24.0f,   0.0f, 0.1f},
+    {&quot;output&quot;,    &quot;Output Gain dB&quot;,          &quot;OUTPUT&quot;,    -24.0f,  24.0f,   0.0f, 0.1f},
+    {&quot;low&quot;,       &quot;Low Shelf dB&quot;,            &quot;LOW&quot;,       -18.0f,  18.0f,   0.0f, 0.1f},
+    {&quot;mid&quot;,       &quot;Mid Bell dB&quot;,             &quot;MID&quot;,       -18.0f,  18.0f,   0.0f, 0.1f},
+    {&quot;high&quot;,      &quot;High Shelf dB&quot;,           &quot;HIGH&quot;,      -18.0f,  18.0f,   0.0f, 0.1f},
+    {&quot;threshold&quot;, &quot;Compressor Threshold dB&quot;, &quot;THRESHOLD&quot;, -48.0f,   0.0f, -18.0f, 0.1f},
+    {&quot;ratio&quot;,     &quot;Compressor Ratio&quot;,        &quot;RATIO&quot;,       1.0f,  12.0f,   3.0f, 0.1f},
+    {&quot;attack&quot;,    &quot;Attack ms&quot;,               &quot;ATTACK&quot;,      1.0f, 100.0f,  15.0f, 0.1f},
+    {&quot;release&quot;,   &quot;Release ms&quot;,              &quot;RELEASE&quot;,    10.0f, 500.0f, 120.0f, 0.1f},
+    {&quot;drive&quot;,     &quot;Saturation Drive&quot;,        &quot;DRIVE&quot;,       0.0f,   1.0f,   0.0f, 0.01f},
+    {&quot;mix&quot;,       &quot;Wet Mix Percent&quot;,         &quot;WET MIX&quot;,     0.0f, 100.0f, 100.0f, 1.0f},
+}};
+
+constexpr const ParameterSpec* findParameter(std::string_view id) {
+    for (const auto&amp; spec : parameterSpecs)
+        if (id == spec.id) return &amp;spec;
+    return nullptr;
+}
+</code></pre></section>
+<section id="source-plugineditor-cpp"><h2>Source/PluginEditor.cpp</h2><p><a href="files/enhanced/Source/PluginEditor.cpp" download>Download this file</a></p><pre tabindex="0" aria-label="Source/PluginEditor.cpp"><code>#include &quot;PluginEditor.h&quot;
+#include &lt;cmath&gt;
+
+namespace {
+const auto bg = juce::Colour(0xff0d121b);
+const auto panel = juce::Colour(0xff182331);
+const auto cyan = juce::Colour(0xff52d5da);
+const auto orange = juce::Colour(0xffffad65);
+const auto muted = juce::Colour(0xff91a5ba);
+
+constexpr float lowestHz = 20.0f, highestHz = 20000.0f;
+float hzToUnit(float hz) { return std::log(hz / lowestHz) / std::log(highestHz / lowestHz); }
+juce::String formatHz(double hz) {
+    return hz &gt;= 1000.0 ? juce::String(hz / 1000.0, 1) + &quot; kHz&quot; : juce::String(juce::roundToInt(hz)) + &quot; Hz&quot;;
+}
+float energyDb(float meanSquare) { return juce::Decibels::gainToDecibels(std::sqrt(meanSquare), -100.0f); }
+} // namespace
+
+juce::File AetherMixAudioProcessorEditor::defaultPresetDatabase() {
+    return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
+        .getChildFile(&quot;AetherMix&quot;).getChildFile(&quot;presets.sqlite3&quot;);
+}
+
+std::optional&lt;ParameterValues&gt; AetherMixAudioProcessorEditor::decodeLegacyPreset(const std::string&amp; text) {
+    const auto xml = juce::parseXML(juce::String::fromUTF8(text.data(), static_cast&lt;int&gt;(text.size())));
+    if (xml == nullptr || !xml-&gt;hasTagName(&quot;PARAMETERS&quot;)) return std::nullopt;
+    ParameterValues values;
+    for (const auto* child : xml-&gt;getChildIterator())
+        values[child-&gt;getStringAttribute(&quot;id&quot;).toStdString()] = static_cast&lt;float&gt;(child-&gt;getDoubleAttribute(&quot;value&quot;));
+    return values;
+}
+
+AetherMixAudioProcessorEditor::AetherMixAudioProcessorEditor(AetherMixAudioProcessor&amp; p, juce::File presetDatabase)
+    : AudioProcessorEditor(&amp;p), audioProcessor(p), databaseFile(std::move(presetDatabase)) {
+    heading.setText(&quot;AETHERMIX&quot;, juce::dontSendNotification);
+    heading.setFont(juce::Font(juce::FontOptions(29.0f, juce::Font::bold)));
+    heading.setColour(juce::Label::textColourId, juce::Colours::white);
+    subheading.setText(&quot;v1.0  /  EQ  /  DYNAMICS  /  COLOR&quot;, juce::dontSendNotification);
+    subheading.setColour(juce::Label::textColourId, muted);
+    meters.setColour(juce::Label::textColourId, juce::Colours::white);
+    overlap.setColour(juce::Label::textColourId, orange);
+    status.setColour(juce::Label::textColourId, cyan);
+    showStatus(&quot;Assistant: conservative rule-based settings (not machine learning).&quot;);
+    for (auto* label : {&amp;heading, &amp;subheading, &amp;meters, &amp;overlap, &amp;status}) addAndMakeVisible(label);
+
+    buildControls();
+    buildPresetBar();
+
+    analyze.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff1b808c));
+    analyze.onClick = [this] {
+        if (audioProcessor.inputRmsDb.load() &gt; -85.0f) {
+            audioProcessor.applyAssistantSuggestion();
+            showStatus(&quot;Applied starter EQ and compression. Compare by ear and level-match.&quot;);
+        } else {
+            showStatus(&quot;No audio detected. Start playback and try again.&quot;);
+        }
+    };
+    logButton.setTooltip(&quot;Store the current meter readings and overlap bands. No audio is saved.&quot;);
+    logButton.onClick = [this] { logAnalysis(); };
+    addAndMakeVisible(analyze);
+    addAndMakeVisible(logButton);
+
+    // Size last: setSize() triggers resized(), which can only lay out children that already exist.
+    setResizable(true, true);
+    setResizeLimits(880, 760, 1500, 1100);
+    setSize(1020, 800);
+    startTimerHz(15);
+}
+
+void AetherMixAudioProcessorEditor::buildControls() {
+    for (const auto&amp; spec : parameterSpecs) {
+        auto slider = std::make_unique&lt;juce::Slider&gt;();
+        slider-&gt;setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+        slider-&gt;setTextBoxStyle(juce::Slider::TextBoxBelow, false, 78, 20);
+        slider-&gt;setColour(juce::Slider::rotarySliderFillColourId, cyan);
+        slider-&gt;setColour(juce::Slider::rotarySliderOutlineColourId, juce::Colour(0xff34475a));
+        slider-&gt;setColour(juce::Slider::thumbColourId, juce::Colours::white);
+        slider-&gt;setColour(juce::Slider::textBoxTextColourId, juce::Colours::white);
+        slider-&gt;setColour(juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
+        slider-&gt;setColour(juce::Slider::textBoxBackgroundColourId, panel);
+        slider-&gt;setTitle(spec.name); // announced by screen readers
+        auto label = std::make_unique&lt;juce::Label&gt;();
+        label-&gt;setText(spec.label, juce::dontSendNotification);
+        label-&gt;setJustificationType(juce::Justification::centred);
+        label-&gt;setColour(juce::Label::textColourId, muted);
+        addAndMakeVisible(*slider);
+        addAndMakeVisible(*label);
+        attachments.push_back(std::make_unique&lt;Attachment&gt;(audioProcessor.parameters, spec.id, *slider));
+        sliders.push_back(std::move(slider));
+        labels.push_back(std::move(label));
+    }
+}
+
+void AetherMixAudioProcessorEditor::buildPresetBar() {
+    presetBox.setEditableText(true);
+    presetBox.setTitle(&quot;Preset name&quot;);
+    presetBox.setTextWhenNothingSelected(&quot;Type or choose a preset&quot;);
+    for (juce::Component* c : std::initializer_list&lt;juce::Component*&gt;{&amp;presetBox, &amp;saveButton, &amp;loadButton, &amp;deleteButton})
+        addAndMakeVisible(c);
+    saveButton.onClick = [this] { savePreset(); };
+    loadButton.onClick = [this] { loadPreset(); };
+    deleteButton.onClick = [this] { confirmDeletePreset(); };
+    if (databaseFile.existsAsFile()) guarded([this] { refreshPresetList(); });
+}
+
+PresetStore&amp; AetherMixAudioProcessorEditor::store() {
+    if (presetStore == nullptr) {
+        if (databaseFile.getParentDirectory().createDirectory().failed())
+            throw std::runtime_error(&quot;Cannot create the preset folder&quot;);
+        presetStore = std::make_unique&lt;PresetStore&gt;(databaseFile.getFullPathName().toStdString(), decodeLegacyPreset);
+    }
+    return *presetStore;
+}
+
+template &lt;typename Action&gt;
+void AetherMixAudioProcessorEditor::guarded(Action&amp;&amp; action) {
+    try { action(); }
+    catch (const std::exception&amp; e) { showStatus(juce::String::fromUTF8(e.what())); }
+}
+
+void AetherMixAudioProcessorEditor::refreshPresetList() {
+    const auto typed = presetBox.getText();
+    const auto presets = store().listPresets();
+    presetBox.clear(juce::dontSendNotification);
+    int id = 1;
+    for (const auto&amp; preset : presets) presetBox.addItem(juce::String::fromUTF8(preset.name.c_str()), id++);
+    presetBox.setText(typed, juce::dontSendNotification);
+}
+
+void AetherMixAudioProcessorEditor::savePreset() {
+    guarded([this] {
+        store().savePreset(presetName(), audioProcessor.currentValues());
+        refreshPresetList();
+        showStatus(&quot;Preset saved.&quot;);
+    });
+}
+
+void AetherMixAudioProcessorEditor::loadPreset() {
+    guarded([this] {
+        const auto values = store().loadPreset(presetName());
+        if (values) audioProcessor.applyValues(*values);
+        showStatus(values ? &quot;Preset loaded.&quot; : &quot;Preset not found.&quot;);
+    });
+}
+
+void AetherMixAudioProcessorEditor::confirmDeletePreset() {
+    const auto name = presetName();
+    if (name.empty()) { showStatus(&quot;Choose a preset to delete.&quot;); return; }
+    const auto options = juce::MessageBoxOptions::makeOptionsOkCancel(juce::MessageBoxIconType::WarningIcon,
+        &quot;Delete preset&quot;, &quot;Delete \&quot;&quot; + juce::String::fromUTF8(name.c_str()) + &quot;\&quot;? This cannot be undone.&quot;, &quot;Delete&quot;, &quot;Cancel&quot;, this);
+    // The host may close the editor while the dialog is open, so hold a weak reference.
+    juce::AlertWindow::showAsync(options, [safe = juce::Component::SafePointer&lt;AetherMixAudioProcessorEditor&gt;(this), name](int button) {
+        if (safe == nullptr || button != 1) return;
+        auto&amp; editor = *safe;
+        editor.guarded([&amp;editor, &amp;name] {
+            const bool removed = editor.store().removePreset(name);
+            editor.presetBox.setText({}, juce::dontSendNotification);
+            editor.refreshPresetList();
+            editor.showStatus(removed ? &quot;Preset deleted.&quot; : &quot;Preset not found.&quot;);
+        });
+    });
+}
+
+void AetherMixAudioProcessorEditor::logAnalysis() {
+    if (audioProcessor.inputRmsDb.load() &lt;= -85.0f) { showStatus(&quot;No audio detected. Start playback and try again.&quot;); return; }
+    guarded([this] {
+        const auto previous = store().recentAnalyses(1);
+        AnalysisRecord r;
+        if (const auto name = presetName(); !name.empty()) r.presetName = name;
+        r.inputDb = audioProcessor.inputRmsDb.load();
+        r.outputDb = audioProcessor.outputRmsDb.load();
+        r.lowDb = energyDb(audioProcessor.lowEnergy.load());
+        r.midDb = energyDb(audioProcessor.midEnergy.load());
+        r.highDb = energyDb(audioProcessor.highEnergy.load());
+        for (size_t i = 0; i &lt; masking.count; ++i)
+            r.conflicts.push_back({masking.conflicts[i].centreHz, masking.conflicts[i].severity});
+        const auto id = store().saveAnalysis(r);
+        juce::String message = &quot;Analysis &quot; + juce::String(id) + &quot; logged.&quot;;
+        if (!previous.empty())
+            message &lt;&lt; &quot; Output changed &quot; &lt;&lt; juce::String(r.outputDb - previous[0].outputDb, 1) &lt;&lt; &quot; dB since the last log.&quot;;
+        showStatus(message);
+    });
+}
+
+void AetherMixAudioProcessorEditor::paint(juce::Graphics&amp; g) {
+    g.fillAll(bg);
+    g.setColour(panel);
+    g.fillRoundedRectangle(graphPanel.toFloat(), 12.0f);
+    g.fillRoundedRectangle(controlPanel.toFloat(), 12.0f);
+    g.setColour(muted);
+    g.setFont(13.0f);
+    g.drawText(&quot;EQ RESPONSE  /  OUTPUT SPECTRUM&quot;, graphPanel.reduced(20, 7).removeFromTop(20), juce::Justification::left);
+    g.drawText(&quot;DYNAMICS  /  SATURATION  /  GAIN&quot;, controlPanel.reduced(20, 7).removeFromTop(20), juce::Justification::left);
+    drawGraph(g);
+}
+
+void AetherMixAudioProcessorEditor::drawGraph(juce::Graphics&amp; g) const {
+    const auto area = graphPanel.reduced(38, 0).withTrimmedTop(40).withTrimmedBottom(26).toFloat();
+    const auto xFor = [&amp;](float hz) { return area.getX() + hzToUnit(hz) * area.getWidth(); };
+
+    g.setColour(juce::Colour(0xff263b4b));
+    for (const float hz : {20.0f, 50.0f, 100.0f, 200.0f, 500.0f, 1000.0f, 2000.0f, 5000.0f, 10000.0f, 20000.0f})
+        g.drawVerticalLine(static_cast&lt;int&gt;(xFor(hz)), area.getY(), area.getBottom());
+    for (int i = -2; i &lt;= 2; ++i)
+        g.drawHorizontalLine(static_cast&lt;int&gt;(area.getCentreY() + static_cast&lt;float&gt;(i) * area.getHeight() / 6.0f), area.getX(), area.getRight());
+
+    // Spectra run from -90 dBFS at the bottom to 0 dBFS at the top.
+    const auto drawSpectrum = [&amp;](const BandLevels&amp; levels, juce::Colour colour) {
+        juce::Path shape;
+        shape.startNewSubPath(xFor(bandCentreHz(0)), area.getBottom());
+        for (size_t b = 0; b &lt; spectrumBands; ++b) {
+            const float level = juce::jlimit(0.0f, 1.0f, (levels[b] + 90.0f) / 90.0f);
+            shape.lineTo(juce::jmin(area.getRight(), xFor(bandCentreHz(b))), area.getBottom() - level * area.getHeight());
+        }
+        shape.lineTo(area.getRight(), area.getBottom());
+        shape.closeSubPath();
+        g.setColour(colour);
+        g.fillPath(shape);
+    };
+    const bool hasReference = audioProcessor.referenceConnected.load();
+    if (hasReference) drawSpectrum(referenceSpectrum.levels(), orange.withAlpha(0.22f));
+    drawSpectrum(trackSpectrum.levels(), cyan.withAlpha(0.22f));
+
+    for (size_t i = 0; i &lt; masking.count; ++i) {
+        const auto&amp; c = masking.conflicts[i];
+        const float left = xFor(c.centreHz / std::exp2(1.0f / 6.0f));
+        const float right = juce::jmin(area.getRight(), xFor(c.centreHz * std::exp2(1.0f / 6.0f)));
+        g.setColour(orange.withAlpha(0.15f + 0.35f * c.severity));
+        g.fillRect(juce::Rectangle&lt;float&gt;::leftTopRightBottom(left, area.getY(), right, area.getBottom()));
+    }
+
+    // Response calculated from the same filter designs the audio thread uses.
+    const double rate = audioProcessor.getSampleRate() &gt; 0.0 ? audioProcessor.getSampleRate() : 48000.0;
+    const auto value = [this](const char* id) { return audioProcessor.parameters.getRawParameterValue(id)-&gt;load(); };
+    const juce::dsp::IIR::Coefficients&lt;float&gt; low(Equaliser::lowDesign(rate, value(&quot;low&quot;))),
+                                              mid(Equaliser::midDesign(rate, value(&quot;mid&quot;))),
+                                              high(Equaliser::highDesign(rate, value(&quot;high&quot;)));
+    juce::Path response;
+    for (int i = 0; i &lt;= 300; ++i) {
+        const float t = static_cast&lt;float&gt;(i) / 300.0f;
+        const double hz = juce::jmin(static_cast&lt;double&gt;(lowestHz * std::pow(highestHz / lowestHz, t)), rate * 0.499);
+        const double gain = low.getMagnitudeForFrequency(hz, rate) * mid.getMagnitudeForFrequency(hz, rate) * high.getMagnitudeForFrequency(hz, rate);
+        const float db = juce::jlimit(-20.0f, 20.0f, static_cast&lt;float&gt;(juce::Decibels::gainToDecibels(gain)));
+        const juce::Point&lt;float&gt; point(area.getX() + t * area.getWidth(), area.getCentreY() - db * area.getHeight() / 40.0f);
+        if (i == 0) response.startNewSubPath(point); else response.lineTo(point);
+    }
+    g.setColour(cyan);
+    g.strokePath(response, juce::PathStrokeType(2.5f));
+
+    g.setColour(muted);
+    g.setFont(11.0f);
+    const auto axis = juce::Rectangle&lt;float&gt;(area.getX(), area.getBottom() + 4.0f, area.getWidth(), 16.0f);
+    g.drawText(&quot;20 Hz&quot;, axis, juce::Justification::left);
+    g.drawText(&quot;20 kHz&quot;, axis, juce::Justification::right);
+    g.setColour(orange);
+    g.drawText(hasReference ? &quot;Orange: side-chain reference&quot; : &quot;Connect a side-chain to compare tracks&quot;,
+               graphPanel.reduced(20, 7).removeFromTop(20), juce::Justification::right);
+}
+
+void AetherMixAudioProcessorEditor::resized() {
+    auto area = getLocalBounds().reduced(20, 12);
+
+    auto header = area.removeFromTop(80);
+    auto presetBar = header.removeFromRight(480).removeFromTop(34).withSizeKeepingCentre(480, 28);
+    deleteButton.setBounds(presetBar.removeFromRight(70));
+    loadButton.setBounds(presetBar.removeFromRight(68).withTrimmedRight(8));
+    saveButton.setBounds(presetBar.removeFromRight(68).withTrimmedRight(8));
+    presetBox.setBounds(presetBar.withTrimmedRight(8));
+    heading.setBounds(header.removeFromTop(45).withTrimmedLeft(10));
+    subheading.setBounds(header.removeFromTop(24).withTrimmedLeft(12));
+
+    auto footer = area.removeFromBottom(90);
+    auto buttons = footer.removeFromRight(180);
+    analyze.setBounds(buttons.removeFromTop(36));
+    buttons.removeFromTop(8);
+    logButton.setBounds(buttons.removeFromTop(36));
+    meters.setBounds(footer.removeFromTop(28));
+    overlap.setBounds(footer.removeFromTop(28));
+    status.setBounds(footer.removeFromTop(28));
+    area.removeFromBottom(12);
+
+    controlPanel = area.removeFromBottom(264);
+    area.removeFromBottom(14);
+    graphPanel = area;
+
+    auto grid = controlPanel.withTrimmedTop(32).reduced(18, 0);
+    constexpr int columns = 6;
+    const int cellWidth = grid.getWidth() / columns;
+    for (int i = 0; i &lt; static_cast&lt;int&gt;(sliders.size()); ++i) {
+        auto cell = juce::Rectangle&lt;int&gt;(grid.getX() + (i % columns) * cellWidth, grid.getY() + (i / columns) * 112, cellWidth, 108).reduced(4, 0);
+        labels[static_cast&lt;size_t&gt;(i)]-&gt;setBounds(cell.removeFromTop(18));
+        sliders[static_cast&lt;size_t&gt;(i)]-&gt;setBounds(cell);
+    }
+}
+
+void AetherMixAudioProcessorEditor::timerCallback() {
+    const double rate = audioProcessor.getSampleRate() &gt; 0.0 ? audioProcessor.getSampleRate() : 48000.0;
+    float sample = 0.0f;
+    while (audioProcessor.trackSamples.pop(sample)) trackSpectrum.push(sample);
+    while (audioProcessor.referenceSamples.pop(sample)) referenceSpectrum.push(sample);
+    trackSpectrum.analyse(rate);
+    referenceSpectrum.analyse(rate);
+    const bool hasReference = audioProcessor.referenceConnected.load();
+    masking = hasReference ? detectMasking(trackSpectrum.levels(), referenceSpectrum.levels()) : MaskingReport{};
+
+    meters.setText(juce::String::formatted(&quot;IN %.1f dBFS    OUT %.1f dBFS    LOW %.1f    MID %.1f    HIGH %.1f dB&quot;,
+        audioProcessor.inputRmsDb.load(), audioProcessor.outputRmsDb.load(), energyDb(audioProcessor.lowEnergy.load()),
+        energyDb(audioProcessor.midEnergy.load()), energyDb(audioProcessor.highEnergy.load())), juce::dontSendNotification);
+
+    juce::String text = hasReference ? &quot;No strong overlap with the side-chain.&quot; : &quot;Overlap detection: no side-chain connected.&quot;;
+    if (masking.count &gt; 0) {
+        text = &quot;Overlap with side-chain:&quot;;
+        for (size_t i = 0; i &lt; masking.count; ++i)
+            text &lt;&lt; (i ? &quot;,  &quot; : &quot;  &quot;) &lt;&lt; formatHz(masking.conflicts[i].centreHz) &lt;&lt; &quot; &quot; &lt;&lt; juce::roundToInt(masking.conflicts[i].severity * 100.0f) &lt;&lt; &quot;%&quot;;
+    }
+    overlap.setText(text, juce::dontSendNotification);
+    repaint(graphPanel);
+}
+</code></pre></section>
+<section id="source-plugineditor-h"><h2>Source/PluginEditor.h</h2><p><a href="files/enhanced/Source/PluginEditor.h" download>Download this file</a></p><pre tabindex="0" aria-label="Source/PluginEditor.h"><code>#pragma once
+#include &quot;PluginProcessor.h&quot;
+#include &quot;analysis/SpectrumAnalyser.h&quot;
+#include &lt;vector&gt;
+
+class AetherMixAudioProcessorEditor final : public juce::AudioProcessorEditor, private juce::Timer {
+public:
+    explicit AetherMixAudioProcessorEditor(AetherMixAudioProcessor&amp;,
+                                           juce::File presetDatabase = defaultPresetDatabase());
+    ~AetherMixAudioProcessorEditor() override = default;
+    void paint(juce::Graphics&amp;) override;
+    void resized() override;
+
+    static juce::File defaultPresetDatabase();
+    static std::optional&lt;ParameterValues&gt; decodeLegacyPreset(const std::string&amp; xml);
+
+private:
+    void timerCallback() override;
+    void buildControls();
+    void buildPresetBar();
+    void drawGraph(juce::Graphics&amp;) const;
+
+    void savePreset();
+    void loadPreset();
+    void confirmDeletePreset();
+    void logAnalysis();
+    void refreshPresetList();
+    PresetStore&amp; store();                              // opened on first use
+    template &lt;typename Action&gt; void guarded(Action&amp;&amp;); // shows database and validation errors to the user
+    std::string presetName() const { return presetBox.getText().trim().toStdString(); }
+    void showStatus(const juce::String&amp; s) { status.setText(s, juce::dontSendNotification); }
+
+    AetherMixAudioProcessor&amp; audioProcessor;
+    juce::File databaseFile;
+    std::unique_ptr&lt;PresetStore&gt; presetStore;
+    SpectrumAnalyser trackSpectrum, referenceSpectrum;
+    MaskingReport masking;
+
+    juce::Label heading, subheading, meters, overlap, status;
+    juce::ComboBox presetBox;
+    juce::TextButton saveButton {&quot;Save&quot;}, loadButton {&quot;Load&quot;}, deleteButton {&quot;Delete&quot;};
+    juce::TextButton analyze {&quot;Analyze + Apply&quot;}, logButton {&quot;Log Analysis&quot;};
+    std::vector&lt;std::unique_ptr&lt;juce::Slider&gt;&gt; sliders;
+    std::vector&lt;std::unique_ptr&lt;juce::Label&gt;&gt; labels;
+    using Attachment = juce::AudioProcessorValueTreeState::SliderAttachment;
+    std::vector&lt;std::unique_ptr&lt;Attachment&gt;&gt; attachments; // after sliders: destroyed first
+    juce::Rectangle&lt;int&gt; graphPanel, controlPanel;
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(AetherMixAudioProcessorEditor)
+};
+</code></pre></section>
+<section id="source-pluginprocessor-cpp"><h2>Source/PluginProcessor.cpp</h2><p><a href="files/enhanced/Source/PluginProcessor.cpp" download>Download this file</a></p><pre tabindex="0" aria-label="Source/PluginProcessor.cpp"><code>#include &quot;PluginProcessor.h&quot;
+#include &quot;PluginEditor.h&quot;
+#include &lt;cmath&gt;
+
+namespace {
+float toDb(float meanSquare) { return juce::Decibels::gainToDecibels(std::sqrt(meanSquare), -100.0f); }
+}
+
+juce::AudioProcessorValueTreeState::ParameterLayout AetherMixAudioProcessor::makeLayout() {
+    std::vector&lt;std::unique_ptr&lt;juce::RangedAudioParameter&gt;&gt; p;
+    for (const auto&amp; s : parameterSpecs)
+        p.push_back(std::make_unique&lt;juce::AudioParameterFloat&gt;(juce::ParameterID{s.id, 1}, s.name,
+            juce::NormalisableRange&lt;float&gt;{s.minimum, s.maximum, s.step}, s.initial));
+    return {p.begin(), p.end()};
+}
+
+AetherMixAudioProcessor::AetherMixAudioProcessor()
+    : AudioProcessor(BusesProperties().withInput(&quot;Input&quot;, juce::AudioChannelSet::stereo(), true)
+                                      .withOutput(&quot;Output&quot;, juce::AudioChannelSet::stereo(), true)
+                                      .withInput(&quot;Reference&quot;, juce::AudioChannelSet::stereo(), false)),
+      parameters(*this, nullptr, &quot;PARAMETERS&quot;, makeLayout()) {
+    for (size_t i = 0; i &lt; parameterSpecs.size(); ++i)
+        rawValues[i] = parameters.getRawParameterValue(parameterSpecs[i].id);
+}
+
+bool AetherMixAudioProcessor::isBusesLayoutSupported(const BusesLayout&amp; b) const {
+    const auto stereo = juce::AudioChannelSet::stereo();
+    if (b.getMainInputChannelSet() != stereo || b.getMainOutputChannelSet() != stereo) return false;
+    const auto reference = b.getChannelSet(true, 1);
+    return reference.isDisabled() || reference == stereo || reference == juce::AudioChannelSet::mono();
+}
+
+StripSettings AetherMixAudioProcessor::readSettings() const {
+    const auto v = [this](size_t i) { return rawValues[i]-&gt;load(std::memory_order_relaxed); };
+    // Same order as parameterSpecs.
+    return {v(0), v(1), v(2), v(3), v(4), v(5), v(6), v(7), v(8), v(9), v(10) / 100.0f};
+}
+
+void AetherMixAudioProcessor::prepareToPlay(double sampleRate, int block) {
+    const double rate = std::isfinite(sampleRate) &amp;&amp; sampleRate &gt; 0.0 ? sampleRate : 44100.0;
+    strip.prepare(rate, juce::jmax(1, block), readSettings());
+    bands.prepare(rate);
+}
+
+void AetherMixAudioProcessor::processBlock(juce::AudioBuffer&lt;float&gt;&amp; buffer, juce::MidiBuffer&amp;) {
+    juce::ScopedNoDenormals noDenormals;
+    const int n = buffer.getNumSamples();
+    if (n == 0 || buffer.getNumChannels() &lt; 2) return;
+
+    // The side-chain is only listened to. It shares the buffer but never reaches the output.
+    const int referenceChannels = juce::jmin(getChannelCountOfBus(true, 1), buffer.getNumChannels() - 2);
+    referenceConnected.store(referenceChannels &gt; 0, std::memory_order_relaxed);
+    for (int i = 0; i &lt; n &amp;&amp; referenceChannels &gt; 0; ++i) {
+        float sum = 0.0f;
+        for (int c = 0; c &lt; referenceChannels; ++c) sum += buffer.getReadPointer(2 + c)[i];
+        if (!referenceSamples.push(sum / static_cast&lt;float&gt;(referenceChannels))) break;
+    }
+
+    float inSum = 0.0f, outSum = 0.0f;
+    bands.beginBlock();
+    for (size_t c = 0; c &lt; 2; ++c) {
+        const float* x = buffer.getReadPointer(static_cast&lt;int&gt;(c));
+        for (int i = 0; i &lt; n; ++i) { inSum += x[i] * x[i]; bands.push(c, x[i]); }
+    }
+
+    strip.update(readSettings());
+    strip.process(juce::dsp::AudioBlock&lt;float&gt;(buffer).getSubsetChannelBlock(0, 2));
+
+    const float* left = buffer.getReadPointer(0);
+    const float* right = buffer.getReadPointer(1);
+    bool displayHasRoom = true;
+    for (int i = 0; i &lt; n; ++i) {
+        outSum += left[i] * left[i] + right[i] * right[i];
+        displayHasRoom = displayHasRoom &amp;&amp; trackSamples.push(0.5f * (left[i] + right[i]));
+    }
+
+    const float count = static_cast&lt;float&gt;(n) * 2.0f;
+    inputRmsDb.store(toDb(inSum / count));
+    outputRmsDb.store(toDb(outSum / count));
+    lowEnergy.store(bands.energy()[0] / count);
+    midEnergy.store(bands.energy()[1] / count);
+    highEnergy.store(bands.energy()[2] / count);
+}
+
+ParameterValues AetherMixAudioProcessor::currentValues() const {
+    ParameterValues values;
+    for (size_t i = 0; i &lt; parameterSpecs.size(); ++i) values[parameterSpecs[i].id] = rawValues[i]-&gt;load();
+    return values;
+}
+
+void AetherMixAudioProcessor::applyValues(const ParameterValues&amp; values) {
+    for (const auto&amp; [id, value] : values)
+        if (auto* p = parameters.getParameter(id)) {
+            p-&gt;beginChangeGesture(); p-&gt;setValueNotifyingHost(p-&gt;convertTo0to1(value)); p-&gt;endChangeGesture();
+        }
+}
+
+void AetherMixAudioProcessor::applyAssistantSuggestion() {
+    // Deterministic, conservative starting points. Not machine learning.
+    const float rms = inputRmsDb.load();
+    if (rms &lt;= -85.0f) return;
+    applyValues({{&quot;threshold&quot;, juce::jlimit(-32.0f, -8.0f, rms - 6.0f)}, {&quot;ratio&quot;, 2.5f}, {&quot;attack&quot;, 20.0f},
+                 {&quot;release&quot;, 140.0f}, {&quot;low&quot;, 0.0f}, {&quot;mid&quot;, -1.5f}, {&quot;high&quot;, 0.5f}});
+}
+
+void AetherMixAudioProcessor::getStateInformation(juce::MemoryBlock&amp; b) {
+    if (auto xml = parameters.copyState().createXml()) copyXmlToBinary(*xml, b);
+}
+
+void AetherMixAudioProcessor::setStateInformation(const void* d, int size) {
+    if (d == nullptr || size &lt;= 0) return;
+    auto xml = getXmlFromBinary(d, size);
+    if (xml == nullptr || !xml-&gt;hasTagName(parameters.state.getType())) return;
+    auto state = juce::ValueTree::fromXml(*xml);
+    // Session files are untrusted: drop unknown parameters, replace NaN and clamp to range.
+    for (int i = state.getNumChildren(); --i &gt;= 0;) {
+        auto child = state.getChild(i);
+        const auto* spec = findParameter(child.getProperty(&quot;id&quot;).toString().toStdString());
+        if (spec == nullptr) { state.removeChild(i, nullptr); continue; }
+        const float value = static_cast&lt;float&gt;(child.getProperty(&quot;value&quot;));
+        child.setProperty(&quot;value&quot;, std::isfinite(value) ? juce::jlimit(spec-&gt;minimum, spec-&gt;maximum, value) : spec-&gt;initial, nullptr);
+    }
+    parameters.replaceState(state);
+}
+
+juce::AudioProcessorEditor* AetherMixAudioProcessor::createEditor() { return new AetherMixAudioProcessorEditor(*this); }
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new AetherMixAudioProcessor(); }
+</code></pre></section>
+<section id="source-pluginprocessor-h"><h2>Source/PluginProcessor.h</h2><p><a href="files/enhanced/Source/PluginProcessor.h" download>Download this file</a></p><pre tabindex="0" aria-label="Source/PluginProcessor.h"><code>#pragma once
+#include &lt;JuceHeader.h&gt;
+#include &quot;Parameters.h&quot;
+#include &quot;analysis/BandEnergyMeter.h&quot;
+#include &quot;analysis/SampleFifo.h&quot;
+#include &quot;data/PresetStore.h&quot;
+#include &quot;dsp/ChannelStrip.h&quot;
+#include &lt;array&gt;
+#include &lt;atomic&gt;
+
+class AetherMixAudioProcessor final : public juce::AudioProcessor {
+public:
+    AetherMixAudioProcessor();
+    void prepareToPlay(double sampleRate, int samplesPerBlock) override;
+    void releaseResources() override {}
+    void processBlock(juce::AudioBuffer&lt;float&gt;&amp;, juce::MidiBuffer&amp;) override;
+    juce::AudioProcessorEditor* createEditor() override;
+    bool hasEditor() const override { return true; }
+    const juce::String getName() const override { return &quot;AetherMix&quot;; }
+    bool acceptsMidi() const override { return false; }
+    bool producesMidi() const override { return false; }
+    bool isMidiEffect() const override { return false; }
+    double getTailLengthSeconds() const override { return 0.0; }
+    int getNumPrograms() override { return 1; }
+    int getCurrentProgram() override { return 0; }
+    void setCurrentProgram(int) override {}
+    const juce::String getProgramName(int) override { return {}; }
+    void changeProgramName(int, const juce::String&amp;) override {}
+    void getStateInformation(juce::MemoryBlock&amp;) override;
+    void setStateInformation(const void*, int) override;
+    bool isBusesLayoutSupported(const BusesLayout&amp;) const override;
+
+    // Message-thread operations used by the editor.
+    void applyAssistantSuggestion();
+    ParameterValues currentValues() const;
+    void applyValues(const ParameterValues&amp;);
+
+    juce::AudioProcessorValueTreeState parameters;
+
+    // Written by the audio thread, read by the editor.
+    std::atomic&lt;float&gt; inputRmsDb {-100.0f}, outputRmsDb {-100.0f};
+    std::atomic&lt;float&gt; lowEnergy {0.0f}, midEnergy {0.0f}, highEnergy {0.0f};
+    SampleFifo&lt;8192&gt; trackSamples, referenceSamples; // mono: processed output, and side-chain input
+    std::atomic&lt;bool&gt; referenceConnected {false};
+
+private:
+    static juce::AudioProcessorValueTreeState::ParameterLayout makeLayout();
+    StripSettings readSettings() const;
+
+    // Looked up once, so the audio thread never searches for parameters by string.
+    std::array&lt;std::atomic&lt;float&gt;*, parameterSpecs.size()&gt; rawValues {};
+    ChannelStrip strip;
+    BandEnergyMeter bands;
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(AetherMixAudioProcessor)
+};
+</code></pre></section>
+<section id="source-analysis-bandenergymeter-h"><h2>Source/analysis/BandEnergyMeter.h</h2><p><a href="files/enhanced/Source/analysis/BandEnergyMeter.h" download>Download this file</a></p><pre tabindex="0" aria-label="Source/analysis/BandEnergyMeter.h"><code>#pragma once
+#include &lt;array&gt;
+#include &lt;cmath&gt;
+#include &lt;cstddef&gt;
+
+// Milestone Three's analysis: two one-pole low-passes split each sample into three
+// complementary bands. O(1) work per sample and channel; O(channels) state.
+class BandEnergyMeter {
+public:
+    static constexpr double lowCutoffHz = 200.0, highCutoffHz = 2500.0;
+
+    void prepare(double sampleRate) {
+        constexpr double twoPi = 6.283185307179586;
+        lowSmoothing  = static_cast&lt;float&gt;(std::exp(-twoPi * lowCutoffHz / sampleRate));
+        highSmoothing = static_cast&lt;float&gt;(std::exp(-twoPi * highCutoffHz / sampleRate));
+        lowState.fill(0.0f);
+        upperState.fill(0.0f);
+        beginBlock();
+    }
+    void beginBlock() { sums.fill(0.0f); }
+    void push(size_t channel, float x) {
+        float&amp; low = lowState[channel];
+        float&amp; upper = upperState[channel];
+        low   = lowSmoothing * low + (1.0f - lowSmoothing) * x;
+        upper = highSmoothing * upper + (1.0f - highSmoothing) * x;
+        const float mid = upper - low, high = x - upper;
+        sums[0] += low * low; sums[1] += mid * mid; sums[2] += high * high;
+    }
+    const std::array&lt;float, 3&gt;&amp; energy() const { return sums; }
+
+private:
+    std::array&lt;float, 2&gt; lowState {}, upperState {};
+    std::array&lt;float, 3&gt; sums {};
+    float lowSmoothing = 0.0f, highSmoothing = 0.0f;
+};
+</code></pre></section>
+<section id="source-analysis-maskingdetector-cpp"><h2>Source/analysis/MaskingDetector.cpp</h2><p><a href="files/enhanced/Source/analysis/MaskingDetector.cpp" download>Download this file</a></p><pre tabindex="0" aria-label="Source/analysis/MaskingDetector.cpp"><code>#include &quot;MaskingDetector.h&quot;
+#include &lt;algorithm&gt;
+#include &lt;cmath&gt;
+
+float bandCentreHz(std::size_t band) { return 40.0f * std::exp2(static_cast&lt;float&gt;(band) / 3.0f); }
+
+MaskingReport detectMasking(const BandLevels&amp; track, const BandLevels&amp; reference) {
+    constexpr float silenceDb = -70.0f;     // ignore bands near the noise floor
+    constexpr float prominenceRange = 30.0f; // a band this far below its track's peak is not prominent
+    constexpr float overlapRange = 12.0f;    // a louder band hides the other rather than competing
+    constexpr float minimumSeverity = 0.25f;
+
+    const float trackPeak = *std::max_element(track.begin(), track.end());
+    const float referencePeak = *std::max_element(reference.begin(), reference.end());
+
+    std::array&lt;MaskingConflict, spectrumBands&gt; candidates;
+    std::size_t found = 0;
+    for (std::size_t b = 0; b &lt; spectrumBands; ++b) {
+        const float a = track[b], r = reference[b];
+        if (!(a &gt; silenceDb &amp;&amp; r &gt; silenceDb)) continue;
+        const float overlap = 1.0f - std::abs(a - r) / overlapRange;
+        const float prominence = 1.0f - std::max(trackPeak - a, referencePeak - r) / prominenceRange;
+        if (overlap &lt;= 0.0f || prominence &lt;= 0.0f) continue;
+        const float severity = overlap * prominence;
+        if (severity &gt;= minimumSeverity) candidates[found++] = {bandCentreHz(b), severity, r &gt; a};
+    }
+
+    MaskingReport report;
+    report.count = std::min(found, MaskingReport::maximum);
+    std::partial_sort_copy(candidates.begin(), candidates.begin() + static_cast&lt;std::ptrdiff_t&gt;(found),
+                           report.conflicts.begin(), report.conflicts.begin() + static_cast&lt;std::ptrdiff_t&gt;(report.count),
+                           [](const auto&amp; x, const auto&amp; y) { return x.severity &gt; y.severity; });
+    return report;
+}
+</code></pre></section>
+<section id="source-analysis-maskingdetector-h"><h2>Source/analysis/MaskingDetector.h</h2><p><a href="files/enhanced/Source/analysis/MaskingDetector.h" download>Download this file</a></p><pre tabindex="0" aria-label="Source/analysis/MaskingDetector.h"><code>#pragma once
+#include &lt;array&gt;
+#include &lt;cstddef&gt;
+
+// Third-octave bands shared by the spectrum analyser and the masking detector.
+inline constexpr std::size_t spectrumBands = 28; // 40 Hz to about 20 kHz
+using BandLevels = std::array&lt;float, spectrumBands&gt;; // dBFS
+float bandCentreHz(std::size_t band);
+
+struct MaskingConflict {
+    float centreHz = 0.0f;
+    float severity = 0.0f;       // 0 = no overlap, 1 = equally strong in both tracks' peak band
+    bool referenceIsLouder = false;
+};
+
+struct MaskingReport {
+    static constexpr std::size_t maximum = 3;
+    std::array&lt;MaskingConflict, maximum&gt; conflicts {};
+    std::size_t count = 0;       // conflicts are sorted, most severe first
+};
+
+// Compares this track with a reference track. Severity is a level-overlap heuristic,
+// not a psychoacoustic masking threshold. O(B log K) time, O(B) stack space.
+MaskingReport detectMasking(const BandLevels&amp; track, const BandLevels&amp; reference);
+</code></pre></section>
+<section id="source-analysis-samplefifo-h"><h2>Source/analysis/SampleFifo.h</h2><p><a href="files/enhanced/Source/analysis/SampleFifo.h" download>Download this file</a></p><pre tabindex="0" aria-label="Source/analysis/SampleFifo.h"><code>#pragma once
+#include &lt;array&gt;
+#include &lt;atomic&gt;
+#include &lt;cstddef&gt;
+
+// Wait-free single-producer/single-consumer ring buffer. The audio thread pushes, the
+// message thread pops. When full it drops new samples: a display may skip, audio may not wait.
+template &lt;std::size_t Capacity&gt;
+class SampleFifo {
+    static_assert(Capacity &gt; 0 &amp;&amp; (Capacity &amp; (Capacity - 1)) == 0, &quot;Capacity must be a power of two&quot;);
+public:
+    bool push(float sample) noexcept {
+        const auto w = writeCount.load(std::memory_order_relaxed);
+        if (w - readCount.load(std::memory_order_acquire) == Capacity) return false;
+        data[w &amp; (Capacity - 1)] = sample;
+        writeCount.store(w + 1, std::memory_order_release);
+        return true;
+    }
+    bool pop(float&amp; sample) noexcept {
+        const auto r = readCount.load(std::memory_order_relaxed);
+        if (r == writeCount.load(std::memory_order_acquire)) return false;
+        sample = data[r &amp; (Capacity - 1)];
+        readCount.store(r + 1, std::memory_order_release);
+        return true;
+    }
+
+private:
+    std::array&lt;float, Capacity&gt; data {};
+    alignas(64) std::atomic&lt;std::size_t&gt; writeCount {0};
+    alignas(64) std::atomic&lt;std::size_t&gt; readCount {0};
+};
+</code></pre></section>
+<section id="source-analysis-spectrumanalyser-cpp"><h2>Source/analysis/SpectrumAnalyser.cpp</h2><p><a href="files/enhanced/Source/analysis/SpectrumAnalyser.cpp" download>Download this file</a></p><pre tabindex="0" aria-label="Source/analysis/SpectrumAnalyser.cpp"><code>#include &quot;SpectrumAnalyser.h&quot;
+
+SpectrumAnalyser::SpectrumAnalyser()
+    : window(size), history(size, 0.0f), work(size * 2) {
+    for (int i = 0; i &lt; size; ++i)
+        window[static_cast&lt;size_t&gt;(i)] = 0.5f - 0.5f * std::cos(juce::MathConstants&lt;float&gt;::twoPi * static_cast&lt;float&gt;(i) / size);
+    bandDb.fill(floorDb);
+}
+
+void SpectrumAnalyser::push(float sample) {
+    history[next] = sample;
+    next = (next + 1) % history.size();
+}
+
+const BandLevels&amp; SpectrumAnalyser::analyse(double sampleRate) {
+    for (size_t i = 0; i &lt; history.size(); ++i)
+        work[i] = history[(next + i) % history.size()] * window[i];
+    std::fill(work.begin() + size, work.end(), 0.0f);
+    fft.performFrequencyOnlyForwardTransform(work.data(), true);
+
+    // A Hann-windowed sine of amplitude A spreads A^2 * N^2/4 * 0.375 across its main lobe.
+    const float scale = 4.0f / (static_cast&lt;float&gt;(size) * static_cast&lt;float&gt;(size) * 0.375f);
+    const float binHz = static_cast&lt;float&gt;(sampleRate) / size;
+    const float halfBand = std::exp2(1.0f / 6.0f);
+    for (size_t b = 0; b &lt; spectrumBands; ++b) {
+        const float centre = bandCentreHz(b);
+        const int first = juce::jlimit(1, size / 2, juce::roundToInt(centre / halfBand / binHz));
+        const int last = juce::jlimit(first + 1, size / 2 + 1, juce::roundToInt(centre * halfBand / binHz));
+        float sum = 0.0f;
+        for (int bin = first; bin &lt; last; ++bin) sum += work[static_cast&lt;size_t&gt;(bin)] * work[static_cast&lt;size_t&gt;(bin)];
+        power[b] += 0.35f * (sum * scale - power[b]); // steady enough to read, quick enough to follow
+        bandDb[b] = juce::jmax(floorDb, 10.0f * std::log10(power[b] + 1.0e-12f));
+    }
+    return bandDb;
+}
+</code></pre></section>
+<section id="source-analysis-spectrumanalyser-h"><h2>Source/analysis/SpectrumAnalyser.h</h2><p><a href="files/enhanced/Source/analysis/SpectrumAnalyser.h" download>Download this file</a></p><pre tabindex="0" aria-label="Source/analysis/SpectrumAnalyser.h"><code>#pragma once
+#include &lt;JuceHeader.h&gt;
+#include &quot;MaskingDetector.h&quot;
+#include &lt;vector&gt;
+
+// Message-thread FFT analyser. Keeps the latest 4096 samples and reduces them to
+// third-octave levels, calibrated so that a full-scale sine reads 0 dBFS.
+class SpectrumAnalyser {
+public:
+    static constexpr int order = 12, size = 1 &lt;&lt; order;
+    static constexpr float floorDb = -100.0f;
+
+    SpectrumAnalyser();
+    void push(float sample);
+    const BandLevels&amp; analyse(double sampleRate); // O(N log N)
+    const BandLevels&amp; levels() const { return bandDb; }
+
+private:
+    juce::dsp::FFT fft {order};
+    std::vector&lt;float&gt; window, history, work;
+    size_t next = 0;
+    BandLevels power {}, bandDb {};
+};
+</code></pre></section>
+<section id="source-data-presetstore-cpp"><h2>Source/data/PresetStore.cpp</h2><p><a href="files/enhanced/Source/data/PresetStore.cpp" download>Download this file</a></p><pre tabindex="0" aria-label="Source/data/PresetStore.cpp"><code>#include &quot;PresetStore.h&quot;
+#include &quot;../Parameters.h&quot;
+#include &lt;sqlite3.h&gt;
+#include &lt;cmath&gt;
+
+namespace {
+constexpr const char* schemaSql = R&quot;sql(
+CREATE TABLE presets(
+    id         INTEGER PRIMARY KEY,
+    name       TEXT NOT NULL UNIQUE CHECK(length(name) BETWEEN 1 AND 80),
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE preset_values(
+    preset_id    INTEGER NOT NULL REFERENCES presets(id) ON DELETE CASCADE,
+    parameter_id TEXT NOT NULL,
+    value        REAL NOT NULL CHECK(typeof(value) = 'real'),
+    PRIMARY KEY(preset_id, parameter_id)
+) WITHOUT ROWID;
+CREATE TABLE analyses(
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    captured_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    preset_id   INTEGER REFERENCES presets(id) ON DELETE SET NULL,
+    input_db REAL NOT NULL, output_db REAL NOT NULL,
+    low_db   REAL NOT NULL, mid_db    REAL NOT NULL, high_db REAL NOT NULL
+);
+CREATE INDEX analyses_by_preset ON analyses(preset_id);
+CREATE TABLE analysis_conflicts(
+    analysis_id INTEGER NOT NULL REFERENCES analyses(id) ON DELETE CASCADE,
+    centre_hz   REAL NOT NULL CHECK(centre_hz &gt; 0),
+    severity    REAL NOT NULL CHECK(severity BETWEEN 0 AND 1),
+    PRIMARY KEY(analysis_id, centre_hz)
+) WITHOUT ROWID;
+PRAGMA user_version = 2;
+)sql&quot;;
+
+void validateName(const std::string&amp; name) {
+    if (name.empty() || name.size() &gt; 80) throw std::invalid_argument(&quot;Preset name must be 1 to 80 bytes long&quot;);
+    for (const unsigned char c : name)
+        if (c &lt; 0x20 || c == 0x7f) throw std::invalid_argument(&quot;Preset name contains a control character&quot;);
+}
+
+// Applied on write AND on read: the file is user-writable, so stored rows are untrusted input.
+void validateValues(const ParameterValues&amp; values) {
+    if (values.size() != parameterSpecs.size()) throw std::invalid_argument(&quot;Preset is incomplete&quot;);
+    for (const auto&amp; [id, value] : values) {
+        const auto* spec = findParameter(id);
+        if (spec == nullptr) throw std::invalid_argument(&quot;Preset contains an unknown parameter&quot;);
+        if (!std::isfinite(value) || value &lt; spec-&gt;minimum || value &gt; spec-&gt;maximum)
+            throw std::invalid_argument(&quot;Preset value is out of range: &quot; + id);
+    }
+}
+
+std::string text(sqlite3_stmt* s, int column) {
+    const auto* p = sqlite3_column_text(s, column);
+    return p == nullptr ? std::string{} : std::string(reinterpret_cast&lt;const char*&gt;(p), static_cast&lt;size_t&gt;(sqlite3_column_bytes(s, column)));
+}
+} // namespace
+
+// Rolls back unless commit() is reached, so an exception cannot leave half a preset behind.
+class PresetStore::Transaction {
+public:
+    explicit Transaction(PresetStore&amp; s) : store(s) { store.execute(&quot;BEGIN IMMEDIATE&quot;); }
+    ~Transaction() { if (!committed) sqlite3_exec(store.db.get(), &quot;ROLLBACK&quot;, nullptr, nullptr, nullptr); }
+    void commit() { store.execute(&quot;COMMIT&quot;); committed = true; }
+    Transaction(const Transaction&amp;) = delete;
+    Transaction&amp; operator=(const Transaction&amp;) = delete;
+private:
+    PresetStore&amp; store;
+    bool committed = false;
+};
+
+PresetStore::PresetStore(const std::string&amp; path, const LegacyDecoder&amp; decoder) : db(nullptr, sqlite3_close) {
+    sqlite3* raw = nullptr;
+    const int rc = sqlite3_open_v2(path.c_str(), &amp;raw, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nullptr);
+    db.reset(raw); // SQLite can return a handle even on failure; it must still be closed
+    if (rc != SQLITE_OK) fail();
+    sqlite3_busy_timeout(raw, 250);
+    sqlite3_db_config(raw, SQLITE_DBCONFIG_DEFENSIVE, 1, nullptr);
+    execute(&quot;PRAGMA trusted_schema = OFF&quot;);
+    execute(&quot;PRAGMA foreign_keys = ON&quot;); // off by default, and set per connection
+    migrate(decoder);
+}
+
+PresetStore::~PresetStore() = default;
+
+void PresetStore::fail() const { throw std::runtime_error(std::string(&quot;Database error: &quot;) + sqlite3_errmsg(db.get())); }
+void PresetStore::execute(const char* sql) { if (sqlite3_exec(db.get(), sql, nullptr, nullptr, nullptr) != SQLITE_OK) fail(); }
+
+PresetStore::Statement PresetStore::prepare(const char* sql) {
+    sqlite3_stmt* raw = nullptr;
+    if (sqlite3_prepare_v2(db.get(), sql, -1, &amp;raw, nullptr) != SQLITE_OK) fail();
+    return {raw, sqlite3_finalize};
+}
+bool PresetStore::step(sqlite3_stmt* s) {
+    const int rc = sqlite3_step(s);
+    if (rc != SQLITE_ROW &amp;&amp; rc != SQLITE_DONE) fail();
+    return rc == SQLITE_ROW;
+}
+void PresetStore::bind(sqlite3_stmt* s, int i, const std::string&amp; v) {
+    if (sqlite3_bind_text(s, i, v.data(), static_cast&lt;int&gt;(v.size()), SQLITE_TRANSIENT) != SQLITE_OK) fail();
+}
+void PresetStore::bind(sqlite3_stmt* s, int i, double v) { if (sqlite3_bind_double(s, i, v) != SQLITE_OK) fail(); }
+void PresetStore::bind(sqlite3_stmt* s, int i, std::int64_t v) { if (sqlite3_bind_int64(s, i, v) != SQLITE_OK) fail(); }
+
+int PresetStore::userVersion() {
+    auto s = prepare(&quot;PRAGMA user_version&quot;);
+    step(s.get());
+    return sqlite3_column_int(s.get(), 0);
+}
+bool PresetStore::hasTable(const char* name) {
+    auto s = prepare(&quot;SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?&quot;);
+    bind(s.get(), 1, std::string(name));
+    return step(s.get());
+}
+
+void PresetStore::migrate(const LegacyDecoder&amp; decoder) {
+    if (userVersion() == schemaVersion) return;
+    Transaction transaction(*this);
+    const int version = userVersion(); // re-read under the write lock: another instance may have migrated
+    if (version == schemaVersion) return;
+    if (version != 0) throw std::runtime_error(&quot;Preset database was created by a different AetherMix version&quot;);
+
+    const bool legacy = hasTable(&quot;presets&quot;); // Milestone Four stored one XML blob per preset
+    if (legacy) execute(&quot;ALTER TABLE presets RENAME TO presets_v1&quot;);
+    execute(schemaSql);
+    if (legacy) {
+        bool allConverted = true;
+        {
+            auto s = prepare(&quot;SELECT name, state FROM presets_v1&quot;);
+            while (step(s.get())) {
+                const auto values = decoder ? decoder(text(s.get(), 1)) : std::nullopt;
+                try {
+                    if (!values) throw std::invalid_argument(&quot;unreadable&quot;);
+                    writePreset(text(s.get(), 0), *values);
+                } catch (const std::invalid_argument&amp;) { allConverted = false; }
+            }
+        }
+        if (allConverted) execute(&quot;DROP TABLE presets_v1&quot;); // otherwise keep the originals for recovery
+    }
+    transaction.commit();
+}
+
+void PresetStore::writePreset(const std::string&amp; name, const ParameterValues&amp; values) {
+    validateName(name);
+    validateValues(values);
+    auto upsert = prepare(&quot;INSERT INTO presets(name) VALUES(?) &quot;
+                          &quot;ON CONFLICT(name) DO UPDATE SET updated_at = CURRENT_TIMESTAMP RETURNING id&quot;);
+    bind(upsert.get(), 1, name);
+    step(upsert.get());
+    const auto id = static_cast&lt;std::int64_t&gt;(sqlite3_column_int64(upsert.get(), 0));
+    while (step(upsert.get())) {}
+
+    auto clear = prepare(&quot;DELETE FROM preset_values WHERE preset_id = ?&quot;);
+    bind(clear.get(), 1, id);
+    step(clear.get());
+
+    auto insert = prepare(&quot;INSERT INTO preset_values(preset_id, parameter_id, value) VALUES(?,?,?)&quot;);
+    for (const auto&amp; [parameter, value] : values) {
+        bind(insert.get(), 1, id);
+        bind(insert.get(), 2, parameter);
+        bind(insert.get(), 3, static_cast&lt;double&gt;(value));
+        step(insert.get());
+        sqlite3_reset(insert.get());
+    }
+}
+
+void PresetStore::savePreset(const std::string&amp; name, const ParameterValues&amp; values) {
+    Transaction transaction(*this);
+    writePreset(name, values);
+    transaction.commit();
+}
+
+std::optional&lt;ParameterValues&gt; PresetStore::loadPreset(const std::string&amp; name) {
+    validateName(name);
+    auto s = prepare(&quot;SELECT v.parameter_id, v.value FROM presets p LEFT JOIN preset_values v ON v.preset_id = p.id WHERE p.name = ?&quot;);
+    bind(s.get(), 1, name);
+    ParameterValues values;
+    bool found = false;
+    while (step(s.get())) {
+        found = true;
+        values[text(s.get(), 0)] = static_cast&lt;float&gt;(sqlite3_column_double(s.get(), 1));
+    }
+    if (!found) return std::nullopt;
+    validateValues(values);
+    return values;
+}
+
+bool PresetStore::removePreset(const std::string&amp; name) {
+    validateName(name);
+    auto s = prepare(&quot;DELETE FROM presets WHERE name = ?&quot;); // foreign keys clean up the child rows
+    bind(s.get(), 1, name);
+    step(s.get());
+    return sqlite3_changes(db.get()) &gt; 0;
+}
+
+std::vector&lt;PresetInfo&gt; PresetStore::listPresets() {
+    auto s = prepare(&quot;SELECT name, updated_at FROM presets ORDER BY name COLLATE NOCASE, name&quot;);
+    std::vector&lt;PresetInfo&gt; result;
+    while (step(s.get())) result.push_back({text(s.get(), 0), text(s.get(), 1)});
+    return result;
+}
+
+std::int64_t PresetStore::saveAnalysis(const AnalysisRecord&amp; record) {
+    for (const double v : {record.inputDb, record.outputDb, record.lowDb, record.midDb, record.highDb})
+        if (!std::isfinite(v)) throw std::invalid_argument(&quot;Analysis value is not finite&quot;);
+
+    Transaction transaction(*this);
+    auto s = prepare(&quot;INSERT INTO analyses(preset_id, input_db, output_db, low_db, mid_db, high_db) &quot;
+                     &quot;VALUES((SELECT id FROM presets WHERE name = ?),?,?,?,?,?)&quot;);
+    if (record.presetName) bind(s.get(), 1, *record.presetName); // unbound means NULL
+    int i = 2;
+    for (const double v : {record.inputDb, record.outputDb, record.lowDb, record.midDb, record.highDb}) bind(s.get(), i++, v);
+    step(s.get());
+    const auto id = static_cast&lt;std::int64_t&gt;(sqlite3_last_insert_rowid(db.get()));
+
+    auto c = prepare(&quot;INSERT INTO analysis_conflicts(analysis_id, centre_hz, severity) VALUES(?,?,?)&quot;);
+    for (const auto&amp; conflict : record.conflicts) {
+        bind(c.get(), 1, id);
+        bind(c.get(), 2, conflict.centreHz);
+        bind(c.get(), 3, conflict.severity);
+        step(c.get());
+        sqlite3_reset(c.get());
+    }
+    auto prune = prepare(&quot;DELETE FROM analyses WHERE id &lt;= ?&quot;);
+    bind(prune.get(), 1, id - maximumStoredAnalyses);
+    step(prune.get());
+    transaction.commit();
+    return id;
+}
+
+std::vector&lt;AnalysisRecord&gt; PresetStore::recentAnalyses(int limit) {
+    auto s = prepare(&quot;SELECT a.id, a.captured_at, p.name, a.input_db, a.output_db, a.low_db, a.mid_db, a.high_db &quot;
+                     &quot;FROM analyses a LEFT JOIN presets p ON p.id = a.preset_id ORDER BY a.id DESC LIMIT ?&quot;);
+    bind(s.get(), 1, static_cast&lt;std::int64_t&gt;(limit &lt; 0 ? 0 : limit));
+    auto c = prepare(&quot;SELECT centre_hz, severity FROM analysis_conflicts WHERE analysis_id = ? ORDER BY severity DESC&quot;);
+    std::vector&lt;AnalysisRecord&gt; result;
+    while (step(s.get())) {
+        AnalysisRecord r;
+        r.id = sqlite3_column_int64(s.get(), 0);
+        r.capturedAt = text(s.get(), 1);
+        if (sqlite3_column_type(s.get(), 2) != SQLITE_NULL) r.presetName = text(s.get(), 2);
+        int column = 3;
+        for (double* v : {&amp;r.inputDb, &amp;r.outputDb, &amp;r.lowDb, &amp;r.midDb, &amp;r.highDb}) *v = sqlite3_column_double(s.get(), column++);
+        bind(c.get(), 1, r.id);
+        while (step(c.get())) r.conflicts.push_back({sqlite3_column_double(c.get(), 0), sqlite3_column_double(c.get(), 1)});
+        sqlite3_reset(c.get());
+        result.push_back(std::move(r));
+    }
+    return result;
+}
+</code></pre></section>
+<section id="source-data-presetstore-h"><h2>Source/data/PresetStore.h</h2><p><a href="files/enhanced/Source/data/PresetStore.h" download>Download this file</a></p><pre tabindex="0" aria-label="Source/data/PresetStore.h"><code>#pragma once
+#include &lt;cstdint&gt;
+#include &lt;functional&gt;
+#include &lt;map&gt;
+#include &lt;memory&gt;
+#include &lt;optional&gt;
+#include &lt;stdexcept&gt;
+#include &lt;string&gt;
+#include &lt;vector&gt;
+
+struct sqlite3;
+struct sqlite3_stmt;
+
+using ParameterValues = std::map&lt;std::string, float&gt;;
+
+struct PresetInfo { std::string name, updatedAt; };
+
+struct AnalysisConflict { double centreHz = 0, severity = 0; };
+
+struct AnalysisRecord {
+    std::int64_t id = 0;
+    std::string capturedAt;
+    std::optional&lt;std::string&gt; presetName; // empty if the settings were unsaved or the preset was deleted
+    double inputDb = 0, outputDb = 0, lowDb = 0, midDb = 0, highDb = 0;
+    std::vector&lt;AnalysisConflict&gt; conflicts;
+};
+
+// SQLite storage for presets and analysis history. Message thread only: never call from
+// processBlock. Every method either completes or throws with the database unchanged.
+class PresetStore {
+public:
+    // Converts a Milestone Four XML preset to values, or nullopt if it is not readable.
+    using LegacyDecoder = std::function&lt;std::optional&lt;ParameterValues&gt;(const std::string&amp;)&gt;;
+
+    explicit PresetStore(const std::string&amp; utf8Path, const LegacyDecoder&amp; = {});
+    ~PresetStore();
+
+    void savePreset(const std::string&amp; name, const ParameterValues&amp;); // inserts or replaces
+    std::optional&lt;ParameterValues&gt; loadPreset(const std::string&amp; name);
+    bool removePreset(const std::string&amp; name);
+    std::vector&lt;PresetInfo&gt; listPresets();
+
+    std::int64_t saveAnalysis(const AnalysisRecord&amp;); // id and capturedAt are assigned here
+    std::vector&lt;AnalysisRecord&gt; recentAnalyses(int limit);
+
+    static constexpr int schemaVersion = 2;
+    static constexpr int maximumStoredAnalyses = 500; // oldest rows are pruned
+
+private:
+    using Statement = std::unique_ptr&lt;sqlite3_stmt, int (*)(sqlite3_stmt*)&gt;;
+    class Transaction;
+
+    [[noreturn]] void fail() const;
+    void execute(const char* sql);
+    Statement prepare(const char* sql);
+    bool step(sqlite3_stmt*); // true while a row is available
+    void bind(sqlite3_stmt*, int index, const std::string&amp;);
+    void bind(sqlite3_stmt*, int index, double);
+    void bind(sqlite3_stmt*, int index, std::int64_t);
+    int userVersion();
+    bool hasTable(const char* name);
+    void migrate(const LegacyDecoder&amp;);
+    void writePreset(const std::string&amp; name, const ParameterValues&amp;);
+
+    std::unique_ptr&lt;sqlite3, int (*)(sqlite3*)&gt; db;
+};
+</code></pre></section>
+<section id="source-dsp-channelstrip-cpp"><h2>Source/dsp/ChannelStrip.cpp</h2><p><a href="files/enhanced/Source/dsp/ChannelStrip.cpp" download>Download this file</a></p><pre tabindex="0" aria-label="Source/dsp/ChannelStrip.cpp"><code>#include &quot;ChannelStrip.h&quot;
+
+void Equaliser::prepare(double sampleRate) {
+    rate = sampleRate;
+    designed = false;
+    setGains(0.0f, 0.0f, 0.0f);
+    // Reset after the second-order design is in place so the filters size their state here,
+    // not on the first audio callback.
+    const juce::dsp::ProcessSpec mono {sampleRate, 1, 1};
+    for (auto* bank : {&amp;low, &amp;mid, &amp;high})
+        for (auto&amp; filter : *bank) { filter.prepare(mono); filter.reset(); }
+}
+
+void Equaliser::setGains(float lowDb, float midDb, float highDb) {
+    const std::array&lt;float, 3&gt; wanted {lowDb, midDb, highDb};
+    if (designed &amp;&amp; wanted == currentDb) return;
+    currentDb = wanted;
+    designed = true;
+    // ArrayCoefficients returns a std::array, and assigning it reuses the filter's storage,
+    // unlike Coefficients::make... which creates a new heap object on every call.
+    const auto l = lowDesign(rate, lowDb), m = midDesign(rate, midDb), h = highDesign(rate, highDb);
+    for (size_t c = 0; c &lt; 2; ++c) {
+        *low[c].coefficients = l;
+        *mid[c].coefficients = m;
+        *high[c].coefficients = h;
+    }
+}
+
+void ChannelStrip::prepare(double sampleRate, int maximumBlockSize, const StripSettings&amp; settings) {
+    dry.setSize(2, maximumBlockSize, false, true, false);
+    equaliser.prepare(sampleRate);
+    compressor.prepare({sampleRate, static_cast&lt;juce::uint32&gt;(maximumBlockSize), 2});
+    for (auto* smoother : {&amp;inputGain, &amp;outputGain, &amp;wetMix}) smoother-&gt;reset(sampleRate, 0.02);
+    update(settings);
+    for (auto* smoother : {&amp;inputGain, &amp;outputGain, &amp;wetMix}) smoother-&gt;setCurrentAndTargetValue(smoother-&gt;getTargetValue());
+}
+
+void ChannelStrip::update(const StripSettings&amp; s) {
+    equaliser.setGains(s.lowDb, s.midDb, s.highDb);
+    saturator.setDrive(s.drive);
+    compressor.setThreshold(s.thresholdDb);
+    compressor.setRatio(s.ratio);
+    compressor.setAttack(s.attackMs);
+    compressor.setRelease(s.releaseMs);
+    inputGain.setTargetValue(juce::Decibels::decibelsToGain(s.inputDb));
+    outputGain.setTargetValue(juce::Decibels::decibelsToGain(s.outputDb));
+    wetMix.setTargetValue(s.wet);
+}
+
+void ChannelStrip::process(juce::dsp::AudioBlock&lt;float&gt; stereo) {
+    const auto capacity = static_cast&lt;size_t&gt;(dry.getNumSamples());
+    if (capacity == 0 || stereo.getNumChannels() != 2) return;
+    for (size_t at = 0; at &lt; stereo.getNumSamples(); at += capacity)
+        processChunk(stereo.getSubBlock(at, juce::jmin(capacity, stereo.getNumSamples() - at)));
+}
+
+void ChannelStrip::processChunk(juce::dsp::AudioBlock&lt;float&gt; block) {
+    const auto n = block.getNumSamples();
+    float* left = block.getChannelPointer(0);
+    float* right = block.getChannelPointer(1);
+    dry.copyFrom(0, 0, left, static_cast&lt;int&gt;(n));
+    dry.copyFrom(1, 0, right, static_cast&lt;int&gt;(n));
+
+    for (size_t i = 0; i &lt; n; ++i) {
+        const float gain = inputGain.getNextValue();
+        left[i]  = saturator.processSample(equaliser.processSample(0, left[i] * gain));
+        right[i] = saturator.processSample(equaliser.processSample(1, right[i] * gain));
+    }
+
+    juce::dsp::ProcessContextReplacing&lt;float&gt; context(block);
+    compressor.process(context);
+
+    const float* dryLeft = dry.getReadPointer(0);
+    const float* dryRight = dry.getReadPointer(1);
+    for (size_t i = 0; i &lt; n; ++i) {
+        const float wet = wetMix.getNextValue(), gain = outputGain.getNextValue();
+        left[i]  = (wet * left[i]  + (1.0f - wet) * dryLeft[i])  * gain;
+        right[i] = (wet * right[i] + (1.0f - wet) * dryRight[i]) * gain;
+    }
+}
+</code></pre></section>
+<section id="source-dsp-channelstrip-h"><h2>Source/dsp/ChannelStrip.h</h2><p><a href="files/enhanced/Source/dsp/ChannelStrip.h" download>Download this file</a></p><pre tabindex="0" aria-label="Source/dsp/ChannelStrip.h"><code>#pragma once
+#include &lt;JuceHeader.h&gt;
+#include &lt;array&gt;
+
+// One immutable snapshot of the controls, read once per host callback.
+struct StripSettings {
+    float inputDb = 0, outputDb = 0, lowDb = 0, midDb = 0, highDb = 0;
+    float thresholdDb = -18, ratio = 3, attackMs = 15, releaseMs = 120;
+    float drive = 0, wet = 1;
+};
+
+// Three fixed-frequency EQ bands. Coefficients are recalculated only when a gain changes.
+class Equaliser {
+public:
+    static constexpr float lowHz = 150.0f, midHz = 1100.0f, highHz = 5500.0f;
+
+    void prepare(double sampleRate);
+    void setGains(float lowDb, float midDb, float highDb);
+    float processSample(size_t channel, float x) {
+        return high[channel].processSample(mid[channel].processSample(low[channel].processSample(x)));
+    }
+
+    using Design = juce::dsp::IIR::ArrayCoefficients&lt;float&gt;;
+    static auto lowDesign(double sr, float db)  { return Design::makeLowShelf(sr, lowHz, 0.7071f, juce::Decibels::decibelsToGain(db)); }
+    static auto midDesign(double sr, float db)  { return Design::makePeakFilter(sr, midHz, 0.85f, juce::Decibels::decibelsToGain(db)); }
+    static auto highDesign(double sr, float db) { return Design::makeHighShelf(sr, highHz, 0.7071f, juce::Decibels::decibelsToGain(db)); }
+
+private:
+    std::array&lt;juce::dsp::IIR::Filter&lt;float&gt;, 2&gt; low, mid, high;
+    std::array&lt;float, 3&gt; currentDb {};
+    double rate = 44100.0;
+    bool designed = false;
+};
+
+// Normalised tanh waveshaper: full scale in stays full scale out.
+class Saturator {
+public:
+    void setDrive(float drive) {
+        active = drive &gt; 0.0001f;
+        gain = 1.0f + 12.0f * drive;
+        normaliser = std::tanh(gain);
+    }
+    float processSample(float x) const { return active ? std::tanh(gain * x) / normaliser : x; }
+
+private:
+    bool active = false;
+    float gain = 1.0f, normaliser = 1.0f;
+};
+
+// EQ -&gt; saturation -&gt; compression -&gt; wet/dry -&gt; output gain.
+// All storage is sized in prepare(); process() never allocates or locks.
+class ChannelStrip {
+public:
+    void prepare(double sampleRate, int maximumBlockSize, const StripSettings&amp;);
+    void update(const StripSettings&amp;);
+    void process(juce::dsp::AudioBlock&lt;float&gt; stereo); // any length; split into prepared-size chunks
+
+private:
+    void processChunk(juce::dsp::AudioBlock&lt;float&gt;);
+
+    Equaliser equaliser;
+    Saturator saturator;
+    juce::dsp::Compressor&lt;float&gt; compressor;
+    juce::AudioBuffer&lt;float&gt; dry;
+    juce::SmoothedValue&lt;float&gt; inputGain, outputGain, wetMix;
+    StripSettings current;
+};
+</code></pre></section>
+<section id="tests-harness-cpp"><h2>Tests/Harness.cpp</h2><p><a href="files/enhanced/Tests/Harness.cpp" download>Download this file</a></p><pre tabindex="0" aria-label="Tests/Harness.cpp"><code>// Drives one AetherMix build offline. The same file is compiled against several source versions.
+#include &quot;PluginProcessor.h&quot;
+#include &lt;chrono&gt;
+#include &lt;cstdio&gt;
+#include &lt;random&gt;
+#if defined(_MSC_VER) &amp;&amp; defined(_DEBUG)
+ #include &lt;crtdbg.h&gt;
+ // The CRT hook sees every thread, so calls are attributed to the thread that runs processBlock.
+ static std::atomic&lt;long&gt; allocations{0}, otherThreads{0}; static std::atomic&lt;bool&gt; counting{false}; static thread_local bool audioThread = false;
+ static int __cdecl hook(int type, void*, size_t, int, long, const unsigned char*, int) { if (counting &amp;&amp; type != _HOOK_FREE) ++(audioThread ? allocations : otherThreads); return 1; }
+#endif
+static void set(AetherMixAudioProcessor&amp; p, const char* id, float v) { auto* q = p.parameters.getParameter(id); q-&gt;setValueNotifyingHost(q-&gt;convertTo0to1(v)); }
+static void fill(juce::AudioBuffer&lt;float&gt;&amp; b) {
+    std::mt19937 rng(499); // raw engine output: identical on every platform
+    for (int i = 0; i &lt; b.getNumSamples(); ++i) for (int c = 0; c &lt; 2; ++c)
+        b.setSample(c, i, 0.25f * std::sin(0.02f * (float) i * (float)(c + 1)) + 0.2f * ((float) rng() / 4294967296.0f - 0.5f));
+}
+static void settings(AetherMixAudioProcessor&amp; p) {
+    set(p,&quot;input&quot;,3); set(p,&quot;output&quot;,-2); set(p,&quot;low&quot;,4); set(p,&quot;mid&quot;,-3); set(p,&quot;high&quot;,2); set(p,&quot;threshold&quot;,-24);
+    set(p,&quot;ratio&quot;,4); set(p,&quot;attack&quot;,10); set(p,&quot;release&quot;,100); set(p,&quot;drive&quot;,0.3f); set(p,&quot;mix&quot;,70);
+}
+int main(int argc, char** argv) {
+    juce::ScopedJuceInitialiser_GUI gui;
+    const juce::String mode = argc &gt; 1 ? argv[1] : &quot;&quot;;
+    AetherMixAudioProcessor p; juce::MidiBuffer midi; settings(p);
+    if (mode == &quot;render&quot; &amp;&amp; argc == 5) {             // render &lt;file&gt; &lt;sampleRate&gt; &lt;block&gt;
+        const int block = std::atoi(argv[4]); juce::AudioBuffer&lt;float&gt; all(2, 96000); fill(all);
+        p.prepareToPlay(std::atof(argv[3]), block);
+        for (int at = 0; at &lt; all.getNumSamples(); at += block) {
+            float* ch[] { all.getWritePointer(0, at), all.getWritePointer(1, at) };
+            juce::AudioBuffer&lt;float&gt; view(ch, 2, juce::jmin(block, all.getNumSamples() - at)); p.processBlock(view, midi);
+        }
+        FILE* f = std::fopen(argv[2], &quot;wb&quot;); if (!f) return 1;
+        for (int c = 0; c &lt; 2; ++c) std::fwrite(all.getReadPointer(c), 4, (size_t) all.getNumSamples(), f);
+        std::fclose(f); return 0;
+    }
+    if (mode == &quot;bench&quot;) {                             // median ns/sample over 15 runs per block size
+        for (int block : {64, 256, 1024}) {
+            p.prepareToPlay(48000, block); juce::AudioBuffer&lt;float&gt; src(2, block), b(2, block); fill(src); std::vector&lt;double&gt; t;
+            for (int run = 0; run &lt; 15; ++run) { const int loops = 2000000 / block; const auto a = std::chrono::steady_clock::now();
+                for (int i = 0; i &lt; loops; ++i) { b.copyFrom(0,0,src,0,0,block); b.copyFrom(1,0,src,1,0,block); p.processBlock(b, midi); }
+                t.push_back(std::chrono::duration&lt;double,std::nano&gt;(std::chrono::steady_clock::now()-a).count() / ((double) loops * block)); }
+            std::sort(t.begin(), t.end()); std::printf(&quot;block %4d: median %.2f ns/sample-frame (min %.2f, max %.2f)\n&quot;, block, t[7], t.front(), t.back());
+        }
+        return 0;
+    }
+    if (mode == &quot;allocs&quot;) {
+       #if defined(_MSC_VER) &amp;&amp; defined(_DEBUG)
+        p.prepareToPlay(48000, 512); juce::AudioBuffer&lt;float&gt; b(2, 512); fill(b); for (int i=0;i&lt;4;++i) p.processBlock(b, midi);
+        _CrtSetAllocHook(hook); audioThread = counting = true; for (int i = 0; i &lt; 1000; ++i) p.processBlock(b, midi); counting = false; _CrtSetAllocHook(nullptr);
+        std::printf(&quot;heap allocations in processBlock: %ld in 1000 calls (other threads: %ld)\n&quot;, allocations.load(), otherThreads.load());
+        return argc &gt; 2 &amp;&amp; allocations.load() &gt; std::atol(argv[2]) ? 1 : 0;
+       #else
+        std::puts(&quot;SKIP: allocation counting needs an MSVC Debug build&quot;); return 77;
+       #endif
+    }
+    if (mode == &quot;snapshot&quot; &amp;&amp; argc == 3) {
+        p.prepareToPlay(48000, 512); juce::AudioBuffer&lt;float&gt; b(2, 512); fill(b); p.processBlock(b, midi);
+        std::unique_ptr&lt;juce::AudioProcessorEditor&gt; e(p.createEditor());
+        juce::MessageManager::getInstance()-&gt;runDispatchLoopUntil(300);
+        auto img = e-&gt;createComponentSnapshot(e-&gt;getLocalBounds()); juce::FileOutputStream out{juce::File(juce::String(argv[2]))};
+        return out.openedOk() &amp;&amp; out.setPosition(0) &amp;&amp; out.truncate().wasOk() &amp;&amp; juce::PNGImageFormat().writeImageToStream(img, out) ? 0 : 1;
+    }
+    if (mode == &quot;compare&quot; &amp;&amp; argc == 4) {              // largest sample difference between two renders
+        juce::MemoryBlock a, b;
+        const auto cwd = juce::File::getCurrentWorkingDirectory();
+        if (!cwd.getChildFile(argv[2]).loadFileAsData(a) || !cwd.getChildFile(argv[3]).loadFileAsData(b) || a.isEmpty() || a.getSize() != b.getSize()) return 1;
+        const auto *x = static_cast&lt;const float*&gt;(a.getData()), *y = static_cast&lt;const float*&gt;(b.getData()); float worst = 0.0f;
+        for (size_t i = 0; i &lt; a.getSize() / sizeof(float); ++i) worst = juce::jmax(worst, std::abs(x[i] - y[i]));
+        std::printf(&quot;largest difference %.3g over %d samples\n&quot;, worst, (int) (a.getSize() / sizeof(float)));
+        return worst &lt;= 1.0e-6f ? 0 : 1; // -120 dBFS
+    }
+    std::puts(&quot;usage: render &lt;file&gt; &lt;sampleRate&gt; &lt;block&gt; | bench | allocs [max] | compare &lt;a&gt; &lt;b&gt; | snapshot &lt;png&gt;&quot;); return 2;
+}
+</code></pre></section>
+<section id="tests-hosttest-cpp"><h2>Tests/HostTest.cpp</h2><p><a href="files/enhanced/Tests/HostTest.cpp" download>Download this file</a></p><pre tabindex="0" aria-label="Tests/HostTest.cpp"><code>// Loads the built AetherMix.vst3 through JUCE's VST3 host, as a DAW would, and exercises it.
+// This is a smoke test of the binary, not a replacement for a session in a real DAW.
+#include &lt;JuceHeader.h&gt;
+#include &lt;cstdio&gt;
+
+static int failures = 0;
+#define CHECK(condition) do { if (!(condition)) { ++failures; std::printf(&quot;FAIL line %d  %s\n&quot;, __LINE__, #condition); } } while (false)
+
+int main(int argc, char** argv) {
+    if (argc != 2) { std::puts(&quot;usage: HostTest &lt;AetherMix.vst3&gt;&quot;); return 2; }
+    juce::ScopedJuceInitialiser_GUI gui;
+    juce::VST3PluginFormat format;
+    juce::OwnedArray&lt;juce::PluginDescription&gt; found;
+    format.findAllTypesForFile(found, argv[1]);
+    CHECK(found.size() == 1);
+    if (found.isEmpty()) return 1;
+
+    juce::String error;
+    const auto create = [&amp;] { return format.createInstanceFromDescription(*found[0], 48000.0, 512, error); };
+    auto plugin = create();
+    if (plugin == nullptr) { std::printf(&quot;FAIL could not create plugin: %s\n&quot;, error.toRawUTF8()); return 1; }
+    CHECK(plugin-&gt;getName() == &quot;AetherMix&quot;);
+    CHECK(plugin-&gt;getBusCount(true) == 2); // main input and reference side-chain
+
+    juce::MidiBuffer midi;
+    for (const bool sideChain : {false, true})
+        for (const double rate : {44100.0, 48000.0, 96000.0})
+            for (const int block : {1, 64, 512, 2048}) {
+                plugin-&gt;releaseResources();
+                CHECK(plugin-&gt;getBus(true, 1)-&gt;enable(sideChain));
+                plugin-&gt;setRateAndBufferSizeDetails(rate, block);
+                plugin-&gt;prepareToPlay(rate, block);
+                juce::AudioBuffer&lt;float&gt; b(juce::jmax(plugin-&gt;getTotalNumInputChannels(), plugin-&gt;getTotalNumOutputChannels()), block);
+                juce::Random rng(499);
+                bool finite = true;
+                for (int pass = 0; pass &lt; 50; ++pass) {
+                    for (int c = 0; c &lt; b.getNumChannels(); ++c) for (int i = 0; i &lt; block; ++i) b.setSample(c, i, rng.nextFloat() - 0.5f);
+                    for (auto* p : plugin-&gt;getParameters()) if (p-&gt;isAutomatable()) p-&gt;setValue(rng.nextFloat()); // hostile automation
+                    plugin-&gt;processBlock(b, midi);
+                    for (int c = 0; c &lt; 2; ++c) for (int i = 0; i &lt; block; ++i) finite = finite &amp;&amp; std::isfinite(b.getSample(c, i));
+                }
+                CHECK(finite);
+            }
+
+    for (auto* p : plugin-&gt;getParameters()) if (p-&gt;getName(64) == &quot;Low Shelf dB&quot;) p-&gt;setValueNotifyingHost(0.75f);
+    juce::MessageManager::getInstance()-&gt;runDispatchLoopUntil(200);
+    juce::MemoryBlock state; plugin-&gt;getStateInformation(state);
+    auto second = create();
+    second-&gt;setStateInformation(state.getData(), static_cast&lt;int&gt;(state.getSize()));
+    juce::MessageManager::getInstance()-&gt;runDispatchLoopUntil(200);
+    bool restored = false;
+    for (auto* p : second-&gt;getParameters()) if (p-&gt;getName(64) == &quot;Low Shelf dB&quot;) restored = std::abs(p-&gt;getValue() - 0.75f) &lt; 0.01f;
+    CHECK(restored);
+
+    for (int i = 0; i &lt; 3; ++i) { // open and close the editor
+        std::unique_ptr&lt;juce::AudioProcessorEditor&gt; editor(plugin-&gt;createEditorIfNeeded());
+        CHECK(editor != nullptr &amp;&amp; editor-&gt;getWidth() &gt;= 880);
+        juce::MessageManager::getInstance()-&gt;runDispatchLoopUntil(100);
+    }
+    plugin-&gt;releaseResources();
+    std::printf(&quot;VST3 host test: %s\n&quot;, failures == 0 ? &quot;passed&quot; : &quot;FAILED&quot;);
+    return failures == 0 ? 0 : 1;
+}
+</code></pre></section>
+<section id="tests-unittests-cpp"><h2>Tests/UnitTests.cpp</h2><p><a href="files/enhanced/Tests/UnitTests.cpp" download>Download this file</a></p><pre tabindex="0" aria-label="Tests/UnitTests.cpp"><code>// Self-contained tests: DSP, analysis, database, state handling and editor layout.
+// &quot;UnitTests&quot; runs everything. &quot;UnitTests --preview file.png&quot; renders the editor for documentation.
+#include &quot;PluginEditor.h&quot;
+#include &lt;sqlite3.h&gt;
+#include &lt;cstdio&gt;
+#include &lt;limits&gt;
+#include &lt;thread&gt;
+
+static int checks = 0, failures = 0;
+#define CHECK(condition) do { ++checks; if (!(condition)) { ++failures; std::printf(&quot;FAIL %s:%d  %s\n&quot;, __FILE__, __LINE__, #condition); } } while (false)
+template &lt;typename F&gt; static bool throws(F&amp;&amp; f) { try { f(); } catch (const std::exception&amp;) { return true; } return false; }
+
+static float sine(double hz, double rate, int i) { return static_cast&lt;float&gt;(std::sin(juce::MathConstants&lt;double&gt;::twoPi * hz * i / rate)); }
+static juce::AudioBuffer&lt;float&gt; tone(double hz, double rate, int n, float level = 0.5f, int channels = 2) {
+    juce::AudioBuffer&lt;float&gt; b(channels, n);
+    for (int c = 0; c &lt; channels; ++c) for (int i = 0; i &lt; n; ++i) b.setSample(c, i, level * sine(hz, rate, i));
+    return b;
+}
+static ParameterValues defaults() { ParameterValues v; for (const auto&amp; s : parameterSpecs) v[s.id] = s.initial; return v; }
+
+static void bandMeterTests() {
+    for (const double rate : {44100.0, 48000.0, 96000.0}) {
+        const std::pair&lt;double, size_t&gt; cases[] {{60.0, 0}, {800.0, 1}, {9000.0, 2}};
+        for (const auto&amp; [hz, expected] : cases) {
+            BandEnergyMeter m; m.prepare(rate);
+            for (int i = 0; i &lt; 48000; ++i) m.push(0, sine(hz, rate, i));
+            const auto&amp; e = m.energy();
+            CHECK(static_cast&lt;size_t&gt;(std::max_element(e.begin(), e.end()) - e.begin()) == expected);
+        }
+    }
+}
+
+static void fifoTests() {
+    SampleFifo&lt;8&gt; f; float x = 0;
+    CHECK(!f.pop(x));
+    for (int i = 0; i &lt; 8; ++i) CHECK(f.push(static_cast&lt;float&gt;(i)));
+    CHECK(!f.push(99.0f)); // full: newest is dropped, queued data is untouched
+    for (int i = 0; i &lt; 8; ++i) { CHECK(f.pop(x)); CHECK(x == static_cast&lt;float&gt;(i)); }
+    CHECK(!f.pop(x));
+
+    auto shared = std::make_unique&lt;SampleFifo&lt;64&gt;&gt;();
+    constexpr int total = 200000;
+    std::thread producer([&amp;] { for (int i = 0; i &lt; total;) if (shared-&gt;push(static_cast&lt;float&gt;(i))) ++i; else std::this_thread::yield(); });
+    bool ordered = true;
+    for (int i = 0; i &lt; total;) if (shared-&gt;pop(x)) { ordered = ordered &amp;&amp; x == static_cast&lt;float&gt;(i); ++i; } else std::this_thread::yield();
+    producer.join();
+    CHECK(ordered);
+}
+
+static void spectrumTests() {
+    for (const double rate : {44100.0, 48000.0, 96000.0})
+        for (const size_t band : {size_t{6}, size_t{14}, size_t{22}}) {
+            SpectrumAnalyser a;
+            for (int i = 0; i &lt; SpectrumAnalyser::size; ++i) a.push(sine(bandCentreHz(band), rate, i));
+            for (int i = 0; i &lt; 40; ++i) a.analyse(rate); // let the display smoothing settle
+            const auto&amp; l = a.levels();
+            CHECK(static_cast&lt;size_t&gt;(std::max_element(l.begin(), l.end()) - l.begin()) == band);
+            CHECK(std::abs(l[band]) &lt; 0.5f); // full-scale sine reads 0 dBFS
+        }
+    SpectrumAnalyser silent; silent.analyse(48000);
+    CHECK(*std::max_element(silent.levels().begin(), silent.levels().end()) == SpectrumAnalyser::floorDb);
+}
+
+static void maskingTests() {
+    BandLevels quiet; quiet.fill(-100.0f);
+    auto a = quiet, b = quiet;
+    CHECK(detectMasking(a, b).count == 0);
+    a[10] = -12; b[20] = -12; CHECK(detectMasking(a, b).count == 0);      // different bands
+    b[10] = -12; { const auto r = detectMasking(a, b); CHECK(r.count == 1); CHECK(r.conflicts[0].severity &gt; 0.99f); CHECK(juce::approximatelyEqual(r.conflicts[0].centreHz, bandCentreHz(10))); }
+    b[10] = -30; CHECK(detectMasking(a, b).count == 0);                   // one clearly dominates
+    b = a = quiet;
+    for (size_t i = 0; i &lt; 5; ++i) { a[4 + i] = -10.0f - 3.0f * static_cast&lt;float&gt;(i); b[4 + i] = a[4 + i] + 1.0f; }
+    const auto r = detectMasking(a, b);
+    CHECK(r.count == MaskingReport::maximum);
+    CHECK(r.conflicts[0].severity &gt;= r.conflicts[1].severity &amp;&amp; r.conflicts[1].severity &gt;= r.conflicts[2].severity);
+    CHECK(r.conflicts[0].referenceIsLouder);
+    a[4] = std::numeric_limits&lt;float&gt;::quiet_NaN(); CHECK(detectMasking(a, b).count &lt;= MaskingReport::maximum);
+}
+
+static void processorTests() {
+    juce::MidiBuffer midi;
+    AetherMixAudioProcessor p;
+    p.prepareToPlay(48000, 128);
+    juce::AudioBuffer&lt;float&gt; empty(2, 0); p.processBlock(empty, midi);
+    juce::AudioBuffer&lt;float&gt; silence(2, 128); silence.clear(); p.processBlock(silence, midi);
+    CHECK(silence.getMagnitude(0, 128) == 0.0f);
+    CHECK(p.inputRmsDb.load() &lt;= -100.0f);
+
+    // A block larger than promised must be processed, and must match normal-sized blocks.
+    AetherMixAudioProcessor small, large;
+    for (auto* q : {&amp;small, &amp;large}) { q-&gt;applyValues({{&quot;low&quot;, 6.0f}, {&quot;drive&quot;, 0.4f}, {&quot;mix&quot;, 80.0f}}); q-&gt;prepareToPlay(48000, 128); }
+    auto x = tone(440, 48000, 1000), y = x; const auto original = x;
+    large.processBlock(x, midi);
+    for (int at = 0; at &lt; 1000; at += 128) {
+        float* ch[] {y.getWritePointer(0, at), y.getWritePointer(1, at)};
+        juce::AudioBuffer&lt;float&gt; view(ch, 2, juce::jmin(128, 1000 - at)); small.processBlock(view, midi);
+    }
+    float difference = 0, effect = 0;
+    for (int i = 0; i &lt; 1000; ++i) { difference = juce::jmax(difference, std::abs(x.getSample(0, i) - y.getSample(0, i))); effect = juce::jmax(effect, std::abs(x.getSample(0, i) - original.getSample(0, i))); }
+    CHECK(difference == 0.0f);
+    CHECK(effect &gt; 0.01f);
+
+    // Output gain ramps instead of jumping.
+    AetherMixAudioProcessor g; g.applyValues({{&quot;threshold&quot;, 0.0f}, {&quot;ratio&quot;, 1.0f}}); g.prepareToPlay(48000, 64);
+    juce::AudioBuffer&lt;float&gt; dc(2, 64); for (int c = 0; c &lt; 2; ++c) juce::FloatVectorOperations::fill(dc.getWritePointer(c), 0.1f, 64);
+    auto first = dc, second = dc; g.processBlock(first, midi);
+    g.applyValues({{&quot;output&quot;, -24.0f}}); g.processBlock(second, midi);
+    CHECK(std::abs(second.getSample(0, 0) - first.getSample(0, 63)) &lt; 0.001f);
+
+    // Bus rules.
+    using Set = juce::AudioChannelSet; juce::AudioProcessor::BusesLayout l;
+    l.inputBuses = {Set::stereo(), Set::disabled()}; l.outputBuses = {Set::stereo()}; CHECK(p.isBusesLayoutSupported(l));
+    l.inputBuses.set(1, Set::stereo()); CHECK(p.isBusesLayoutSupported(l));
+    l.inputBuses.set(0, Set::mono()); CHECK(!p.isBusesLayoutSupported(l));
+}
+
+static void sideChainTests() {
+    AetherMixAudioProcessor plain, withReference; juce::MidiBuffer midi;
+    CHECK(withReference.enableAllBuses());
+    CHECK(withReference.getTotalNumInputChannels() == 4);
+    plain.prepareToPlay(48000, 512); withReference.prepareToPlay(48000, 512);
+    auto main = tone(400, 48000, 512);
+    juce::AudioBuffer&lt;float&gt; four(4, 512);
+    for (int c = 0; c &lt; 4; ++c) four.copyFrom(c, 0, c &lt; 2 ? main.getReadPointer(c) : tone(3000, 48000, 512).getReadPointer(0), 512);
+    plain.processBlock(main, midi); withReference.processBlock(four, midi);
+    float leak = 0; for (int i = 0; i &lt; 512; ++i) leak = juce::jmax(leak, std::abs(main.getSample(0, i) - four.getSample(0, i)));
+    CHECK(leak == 0.0f); // the reference never reaches the output
+    CHECK(withReference.referenceConnected.load() &amp;&amp; !plain.referenceConnected.load());
+}
+
+static void stateTests() {
+    AetherMixAudioProcessor a, b;
+    a.applyValues({{&quot;low&quot;, 7.5f}, {&quot;mix&quot;, 42.0f}});
+    juce::MemoryBlock state; a.getStateInformation(state);
+    b.setStateInformation(state.getData(), static_cast&lt;int&gt;(state.getSize()));
+    CHECK(a.currentValues() == b.currentValues());
+
+    const auto before = b.currentValues();
+    b.setStateInformation(nullptr, 10); b.setStateInformation(&quot;junk&quot;, 4); b.setStateInformation(state.getData(), 12);
+    CHECK(b.currentValues() == before);
+
+    juce::XmlElement hostile(&quot;PARAMETERS&quot;);
+    const std::pair&lt;const char*, const char*&gt; rows[] {{&quot;low&quot;, &quot;9999&quot;}, {&quot;mix&quot;, &quot;nan&quot;}, {&quot;nope&quot;, &quot;1&quot;}};
+    for (const auto&amp; [id, value] : rows) { auto* e = hostile.createNewChildElement(&quot;PARAM&quot;); e-&gt;setAttribute(&quot;id&quot;, id); e-&gt;setAttribute(&quot;value&quot;, value); }
+    juce::MemoryBlock bad; juce::AudioProcessor::copyXmlToBinary(hostile, bad);
+    b.setStateInformation(bad.getData(), static_cast&lt;int&gt;(bad.getSize()));
+    for (const auto&amp; [id, v] : b.currentValues()) CHECK(std::isfinite(v) &amp;&amp; v &gt;= findParameter(id)-&gt;minimum &amp;&amp; v &lt;= findParameter(id)-&gt;maximum);
+}
+
+static void rawSql(const juce::File&amp; f, const char* sql) {
+    sqlite3* db = nullptr; CHECK(sqlite3_open(f.getFullPathName().toRawUTF8(), &amp;db) == SQLITE_OK);
+    CHECK(sqlite3_exec(db, sql, nullptr, nullptr, nullptr) == SQLITE_OK); sqlite3_close(db);
+}
+static int rawCount(const juce::File&amp; f, const char* sql) {
+    sqlite3* db = nullptr; sqlite3_stmt* s = nullptr; int n = -1;
+    if (sqlite3_open(f.getFullPathName().toRawUTF8(), &amp;db) == SQLITE_OK &amp;&amp; sqlite3_prepare_v2(db, sql, -1, &amp;s, nullptr) == SQLITE_OK &amp;&amp; sqlite3_step(s) == SQLITE_ROW) n = sqlite3_column_int(s, 0);
+    sqlite3_finalize(s); sqlite3_close(db); return n;
+}
+
+static void databaseTests(const juce::File&amp; folder) {
+    const auto file = folder.getChildFile(&quot;presets.sqlite3&quot;);
+    const auto path = file.getFullPathName().toStdString();
+    const std::string hostile = &quot;x'); DROP TABLE presets; --&quot;;
+    auto values = defaults(); values[&quot;low&quot;] = 4.2f;
+    {
+        PresetStore db(path);
+        db.savePreset(&quot;Vocal&quot;, defaults()); db.savePreset(&quot;Vocal&quot;, values); db.savePreset(hostile, defaults()); db.savePreset(&quot;bass&quot;, defaults());
+        CHECK(db.listPresets().size() == 3);
+        CHECK(!db.loadPreset(&quot;missing&quot;));
+        CHECK(throws([&amp;] { db.savePreset(&quot;&quot;, values); }));
+        CHECK(throws([&amp;] { db.savePreset(std::string(81, 'x'), values); }));
+        CHECK(throws([&amp;] { db.savePreset(&quot;two\nlines&quot;, values); }));
+        auto bad = values; bad[&quot;low&quot;] = 500.0f;                                    CHECK(throws([&amp;] { db.savePreset(&quot;Vocal&quot;, bad); }));
+        bad = values; bad[&quot;low&quot;] = std::numeric_limits&lt;float&gt;::quiet_NaN();        CHECK(throws([&amp;] { db.savePreset(&quot;Vocal&quot;, bad); }));
+        bad = values; bad.erase(&quot;mix&quot;);                                            CHECK(throws([&amp;] { db.savePreset(&quot;Vocal&quot;, bad); }));
+        bad[&quot;unknown&quot;] = 1.0f;                                                     CHECK(throws([&amp;] { db.savePreset(&quot;Vocal&quot;, bad); }));
+        CHECK(db.loadPreset(&quot;Vocal&quot;) == values); // rejected saves changed nothing
+    }
+    {
+        PresetStore db(path); // reopened: data survived
+        CHECK(db.loadPreset(&quot;Vocal&quot;) == values);
+        CHECK(db.loadPreset(hostile).has_value());
+        AnalysisRecord r; r.presetName = &quot;Vocal&quot;; r.inputDb = -18; r.outputDb = -14; r.conflicts = {{250, 0.4}, {500, 0.9}};
+        const auto id = db.saveAnalysis(r);
+        auto history = db.recentAnalyses(5);
+        CHECK(history.size() == 1 &amp;&amp; history[0].id == id &amp;&amp; history[0].presetName == &quot;Vocal&quot;);
+        CHECK(history[0].conflicts.size() == 2 &amp;&amp; history[0].conflicts[0].centreHz == 500);
+        r.conflicts = {{100, 0.5}, {200, 7.0}}; // second row violates a CHECK: the whole record must roll back
+        CHECK(throws([&amp;] { db.saveAnalysis(r); }));
+        CHECK(db.recentAnalyses(5).size() == 1);
+        CHECK(db.removePreset(&quot;Vocal&quot;)); CHECK(!db.removePreset(&quot;Vocal&quot;));
+        history = db.recentAnalyses(5);
+        CHECK(history.size() == 1 &amp;&amp; !history[0].presetName); // history outlives the preset
+        r.conflicts = {{100, 0.5}}; for (int i = 0; i &lt; PresetStore::maximumStoredAnalyses + 5; ++i) db.saveAnalysis(r);
+        CHECK(static_cast&lt;int&gt;(db.recentAnalyses(10000).size()) == PresetStore::maximumStoredAnalyses);
+    }
+    CHECK(rawCount(file, &quot;SELECT count(*) FROM preset_values WHERE preset_id NOT IN (SELECT id FROM presets)&quot;) == 0);
+    CHECK(rawCount(file, &quot;SELECT count(*) FROM analysis_conflicts WHERE analysis_id NOT IN (SELECT id FROM analyses)&quot;) == 0);
+
+    rawSql(file, &quot;UPDATE preset_values SET value = 9000.0 WHERE parameter_id = 'low'&quot;); // edited outside the plugin
+    { PresetStore db(path); CHECK(throws([&amp;] { db.loadPreset(&quot;bass&quot;); })); }
+    rawSql(file, &quot;PRAGMA user_version = 99&quot;); CHECK(throws([&amp;] { PresetStore db(path); }));
+    const auto corrupt = folder.getChildFile(&quot;corrupt.sqlite3&quot;); corrupt.replaceWithText(juce::String::repeatedString(&quot;not a database &quot;, 100));
+    CHECK(throws([&amp;] { PresetStore db(corrupt.getFullPathName().toStdString()); }));
+
+    // Two plugin instances share the file. A held write lock gives an error, not a hang or partial write.
+    const auto shared = folder.getChildFile(&quot;shared.sqlite3&quot;); const auto sharedPath = shared.getFullPathName().toStdString();
+    PresetStore one(sharedPath), two(sharedPath); one.savePreset(&quot;A&quot;, defaults()); CHECK(two.loadPreset(&quot;A&quot;).has_value());
+    sqlite3* lock = nullptr; sqlite3_open(sharedPath.c_str(), &amp;lock); sqlite3_exec(lock, &quot;BEGIN IMMEDIATE&quot;, nullptr, nullptr, nullptr);
+    CHECK(throws([&amp;] { two.savePreset(&quot;B&quot;, defaults()); })); sqlite3_exec(lock, &quot;ROLLBACK&quot;, nullptr, nullptr, nullptr); sqlite3_close(lock);
+    two.savePreset(&quot;B&quot;, defaults()); CHECK(one.listPresets().size() == 2);
+}
+
+static void migrationTests(const juce::File&amp; folder) {
+    AetherMixAudioProcessor p; p.applyValues({{&quot;high&quot;, -6.0f}});
+    const auto xml = p.parameters.copyState().createXml()-&gt;toString(); // what Milestone Four stored
+    const auto create = [&amp;](const juce::File&amp; f) {
+        rawSql(f, &quot;CREATE TABLE presets(name TEXT PRIMARY KEY NOT NULL, state TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)&quot;);
+        rawSql(f, (&quot;INSERT INTO presets(name,state) VALUES('Old','&quot; + xml + &quot;')&quot;).toRawUTF8());
+    };
+    const auto good = folder.getChildFile(&quot;v1.sqlite3&quot;); create(good);
+    { PresetStore db(good.getFullPathName().toStdString(), AetherMixAudioProcessorEditor::decodeLegacyPreset); CHECK(db.loadPreset(&quot;Old&quot;) == p.currentValues()); }
+    CHECK(rawCount(good, &quot;SELECT count(*) FROM sqlite_schema WHERE name='presets_v1'&quot;) == 0);
+    const auto mixed = folder.getChildFile(&quot;v1bad.sqlite3&quot;); create(mixed); rawSql(mixed, &quot;INSERT INTO presets(name,state) VALUES('Broken','&lt;x/&gt;')&quot;);
+    { PresetStore db(mixed.getFullPathName().toStdString(), AetherMixAudioProcessorEditor::decodeLegacyPreset); CHECK(db.listPresets().size() == 1); }
+    CHECK(rawCount(mixed, &quot;SELECT count(*) FROM presets_v1&quot;) == 2); // unreadable originals are kept
+}
+
+static void editorTests(const juce::File&amp; folder) {
+    AetherMixAudioProcessor p;
+    AetherMixAudioProcessorEditor e(p, folder.getChildFile(&quot;editor.sqlite3&quot;));
+    const std::pair&lt;int, int&gt; sizes[] {{e.getWidth(), e.getHeight()}, {880, 760}, {1500, 1100}};
+    for (const auto&amp; [w, h] : sizes) {
+        e.setSize(w, h);
+        int sliders = 0;
+        for (auto* a : e.getChildren()) {
+            if (!a-&gt;isVisible() || dynamic_cast&lt;juce::ResizableCornerComponent*&gt;(a)) continue;
+            if (dynamic_cast&lt;juce::Slider*&gt;(a)) { ++sliders; CHECK(a-&gt;getWidth() &gt;= 60 &amp;&amp; a-&gt;getHeight() &gt;= 70); }
+            CHECK(!a-&gt;getBounds().isEmpty() &amp;&amp; e.getLocalBounds().contains(a-&gt;getBounds()));
+            for (auto* b : e.getChildren())
+                if (a &lt; b &amp;&amp; b-&gt;isVisible() &amp;&amp; !dynamic_cast&lt;juce::ResizableCornerComponent*&gt;(b)) CHECK(!a-&gt;getBounds().intersects(b-&gt;getBounds()));
+        }
+        CHECK(sliders == static_cast&lt;int&gt;(parameterSpecs.size()));
+    }
+    CHECK(!folder.getChildFile(&quot;editor.sqlite3&quot;).exists()); // opening the editor does not create files
+
+    const auto button = [&amp;e](const char* text) { for (auto* c : e.getChildren()) if (auto* b = dynamic_cast&lt;juce::TextButton*&gt;(c)) if (b-&gt;getButtonText() == text) return b; return static_cast&lt;juce::TextButton*&gt;(nullptr); };
+    juce::ComboBox* box = nullptr; for (auto* c : e.getChildren()) if (auto* b = dynamic_cast&lt;juce::ComboBox*&gt;(c)) box = b;
+    p.applyValues({{&quot;low&quot;, 5.0f}}); box-&gt;setText(&quot;Drums&quot;, juce::dontSendNotification); button(&quot;Save&quot;)-&gt;onClick();
+    p.applyValues({{&quot;low&quot;, 0.0f}}); button(&quot;Load&quot;)-&gt;onClick();
+    CHECK(juce::approximatelyEqual(p.currentValues()[&quot;low&quot;], 5.0f));
+    CHECK(box-&gt;getNumItems() == 1);
+}
+
+static int preview(const juce::File&amp; png, const juce::File&amp; folder) {
+    AetherMixAudioProcessor p; p.enableAllBuses();
+    p.applyValues({{&quot;low&quot;, 3.0f}, {&quot;mid&quot;, -2.5f}, {&quot;high&quot;, 2.0f}, {&quot;drive&quot;, 0.15f}});
+    p.setRateAndBufferSizeDetails(48000, 512); p.prepareToPlay(48000, 512);
+    AetherMixAudioProcessorEditor e(p, folder.getChildFile(&quot;preview.sqlite3&quot;)); juce::MidiBuffer midi; juce::Random rng(499);
+    std::array&lt;float, 2&gt; pink {};
+    for (int block = 0, t = 0; block &lt; 400; ++block) {
+        juce::AudioBuffer&lt;float&gt; b(4, 512);
+        for (int i = 0; i &lt; 512; ++i, ++t) {
+            for (auto&amp; x : pink) x = 0.97f * x + 0.03f * (rng.nextFloat() - 0.5f);
+            const float track = 0.12f * sine(110, 48000, t) + 0.10f * sine(403, 48000, t) + 0.05f * sine(2032, 48000, t) + pink[0];
+            const float other = 0.10f * sine(403, 48000, t) + 0.06f * sine(1280, 48000, t) + 0.05f * sine(2032, 48000, t) + pink[1];
+            for (int c = 0; c &lt; 4; ++c) b.setSample(c, i, c &lt; 2 ? track : other);
+        }
+        p.processBlock(b, midi);
+        if (block % 8 == 7) juce::MessageManager::getInstance()-&gt;runDispatchLoopUntil(70);
+    }
+    juce::FileOutputStream out(png);
+    return out.openedOk() &amp;&amp; out.setPosition(0) &amp;&amp; out.truncate().wasOk() &amp;&amp; juce::PNGImageFormat().writeImageToStream(e.createComponentSnapshot(e.getLocalBounds()), out) ? 0 : 1;
+}
+
+int main(int argc, char** argv) {
+    juce::ScopedJuceInitialiser_GUI gui;
+    const auto folder = juce::File::getSpecialLocation(juce::File::tempDirectory).getNonexistentChildFile(&quot;aethermix-tests&quot;, {}, false);
+    folder.createDirectory();
+    int result = 0;
+    if (argc == 3 &amp;&amp; juce::String(argv[1]) == &quot;--preview&quot;) result = preview(juce::File::getCurrentWorkingDirectory().getChildFile(argv[2]), folder);
+    else {
+        bandMeterTests(); fifoTests(); spectrumTests(); maskingTests(); processorTests(); sideChainTests(); stateTests();
+        databaseTests(folder); migrationTests(folder); editorTests(folder);
+        std::printf(&quot;%d checks, %d failures\n&quot;, checks, failures);
+        result = failures == 0 ? 0 : 1;
+    }
+    folder.deleteRecursively();
+    return result;
+}
+</code></pre></section></div>
+</main>
+<footer><div class="wrap"><p>Andrew Vinals. CS 499 Computer Science Capstone, December 2026.</p>
+<p><a href="https://github.com/AndrewVinals">GitHub profile</a></p></div></footer>
+</body>
+</html>

@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Databases | Andrew Vinals</title>
+<meta name="description" content="Databases: enhancement 3 of the AetherMix audio plugin.">
+<link rel="icon" href="images/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap"><a class="name" href="index.html">Andrew Vinals</a>
+<nav aria-label="Main"><a href="index.html">Self-assessment</a><a href="code-review.html">Code review</a><a href="artifact.html">Original artifact</a><a href="enhancement-1.html">Software design</a><a href="enhancement-2.html">Algorithms</a><a href="enhancement-3.html" aria-current="page">Databases</a><a href="outcomes.html">Outcomes</a></nav></div></header>
+<main id="main">
+<div class="wrap columns"><article><h1 id="enhancement-three-databases">Enhancement Three: Databases</h1>
+<h2 id="the-artifact">The artifact</h2>
+<p>AetherMix is a C++ audio mixing plugin built with JUCE. The original version, v0.2, was created in October 2026 and had no database. Its settings were saved only inside the project file of the host application. I added local database storage for Milestone Four in November 2026 and redesigned it in December 2026.</p>
+<h2 id="why-i-selected-it">Why I selected it</h2>
+<p>I selected AetherMix because it connects my interest in audio software with practical database design. A producer wants to reuse settings between songs, which the original could not do. It is also a useful design problem, because a database can be slow and unpredictable while audio processing can be neither.</p>
+<h2 id="what-i-improved">What I improved</h2>
+<p><strong>For Milestone Four</strong>, I added SQLite storage for named presets. Users could create, retrieve, update, and delete presets in the editor. A primary key prevented duplicate names, prepared statements kept user input separate from SQL commands, and all database work stayed outside the audio callback. I chose an embedded database over a server because the data belongs to one user on one computer.</p>
+<p>That version stored each preset as a single block of XML. The database could not check what was inside it, and my planned analysis history was missing. The final version uses four related tables:</p>
+<div class="scroll" tabindex="0" role="region" aria-label="Table: Table, Contents, Protection"><table><thead><tr><th scope="col">Table</th><th scope="col">Contents</th><th scope="col">Protection</th></tr></thead><tbody><tr><td>presets</td><td>Name and dates</td><td>Unique name, length limit</td></tr><tr><td>preset_values</td><td>One row for each parameter</td><td>Removed with its preset</td></tr><tr><td>analyses</td><td>Level and band readings, with optional preset</td><td>Kept when the preset is deleted</td></tr><tr><td>analysis_conflicts</td><td>Overlapping frequencies for each reading</td><td>Severity must be between 0 and 1</td></tr></tbody></table></div>
+<p>Other improvements came from the future work listed in my Milestone Four narrative:</p>
+<ul>
+<li><strong>Preset browsing.</strong> The name field is now a list of saved presets, and deleting asks for confirmation.</li>
+<li><strong>Validation.</strong> Every value is checked against its allowed range when it is saved and again when it is loaded.</li>
+<li><strong>Transactions.</strong> A preset or analysis is saved completely or not at all.</li>
+<li><strong>Migration.</strong> A Milestone Four database is converted automatically. If any preset cannot be read, the original table is kept for recovery.</li>
+</ul>
+<h2 id="security">Security</h2>
+<p>The database is a file that anyone using the computer can edit, so the plugin does not trust it. Tests confirm that SQL commands typed as a preset name are stored as ordinary text, that a value changed outside the plugin is rejected on loading, that a corrupted file produces a message instead of a crash, and that a locked database returns an error instead of freezing. For privacy, the database holds settings and measurements only. It never stores audio, and analysis history is limited to 500 entries. The file is not encrypted, which I judged acceptable for mixing settings but would not be for personal data.</p>
+<h2 id="course-outcomes">Course outcomes</h2>
+<p>This enhancement meets the outcome of developing a <strong>security mindset</strong> by anticipating misuse, testing for it, and limiting the data kept. It uses <strong>well-founded techniques and tools</strong> to add a feature with real value, and it <strong>manages design trade-offs</strong>. Separate rows take more work to read than one block of XML, for example, but the database can now check and relate them. This completes my plan for outcome coverage across the three enhancements.</p>
+<h2 id="what-i-learned">What I learned</h2>
+<p>This enhancement clarified the difference between temporary application state and persistent records. The key challenge was integrating storage without interrupting audio. Separating database access from the processing callback, and giving it a dedicated class, made it easier to test and maintain.</p>
+<p>The redesign also shows why persistent data needs more care than program state. A poor internal structure can be replaced in the next version, but stored data must be carried forward. The migration had to consider what a user would lose if a conversion failed, which is why it keeps the old records whenever any of them cannot be read.</p>
+<h2 id="remaining-limits">Remaining limits</h2>
+<p>Database work runs on the interface thread, so the window can pause for up to a quarter of a second if another copy of the plugin is writing. Audio is not affected. Analysis history can be recorded and compared with the previous entry, but there is no screen for browsing all of it yet.</p>
+<nav class="pager" aria-label="Previous and next"><a href="enhancement-2.html">Previous: Algorithms</a><a href="outcomes.html">Next: Outcomes</a></nav></article><aside class="files" aria-label="Related files and pages"><h2>Files and pages</h2><ul><li><a href="files/documents/Enhancement_3_Databases_Narrative.docx">This narrative</a> <span>Word, 13 KB</span></li><li><a href="source-enhanced.html#source-data-presetstore-cpp">Read the final source</a></li><li><a href="files/downloads/aethermix-enhanced.zip">Final source and tests</a> <span>ZIP, 45 KB</span></li><li><a href="files/downloads/aethermix-milestone-four.zip">Milestone Four as submitted</a> <span>ZIP, 36 KB</span></li><li><a href="source-original.html">Read the original source</a></li></ul></aside></div>
+</main>
+<footer><div class="wrap"><p>Andrew Vinals. CS 499 Computer Science Capstone, December 2026.</p>
+<p><a href="https://github.com/AndrewVinals">GitHub profile</a></p></div></footer>
+</body>
+</html>

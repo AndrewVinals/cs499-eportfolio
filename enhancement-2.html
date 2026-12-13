@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Algorithms and data structures | Andrew Vinals</title>
+<meta name="description" content="Algorithms and data structures: enhancement 2 of the AetherMix audio plugin.">
+<link rel="icon" href="images/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap"><a class="name" href="index.html">Andrew Vinals</a>
+<nav aria-label="Main"><a href="index.html">Self-assessment</a><a href="code-review.html">Code review</a><a href="artifact.html">Original artifact</a><a href="enhancement-1.html">Software design</a><a href="enhancement-2.html" aria-current="page">Algorithms</a><a href="enhancement-3.html">Databases</a><a href="outcomes.html">Outcomes</a></nav></div></header>
+<main id="main">
+<div class="wrap columns"><article><h1 id="enhancement-two-algorithms-and-data-structures">Enhancement Two: Algorithms and Data Structures</h1>
+<h2 id="the-artifact">The artifact</h2>
+<p>The artifact is AetherMix, a C++ audio mixing plugin built with the JUCE framework. The original version, v0.2, was created in October 2026. This enhancement, begun for Milestone Three in November 2026 and extended in December 2026, changes how the plugin measures sound.</p>
+<h2 id="why-i-selected-it">Why I selected it</h2>
+<p>I selected this artifact because real-time audio requires careful algorithm design, predictable execution time, and efficient data handling. The original displayed an equalizer curve but no analysis of the audio itself, and its internal low, middle, and high &quot;energy&quot; values were really average power, average size, and sample-to-sample change. None of them separated frequencies. That made it a good place to show both choosing an algorithm and checking that it answers the right question.</p>
+<h2 id="what-i-improved">What I improved</h2>
+<p><strong>For Milestone Three</strong>, I replaced those three statistics with a real three-band measurement. Two one-pole low-pass filters split each sample into low, middle, and high parts. Each sample takes constant time, so the cost is O(N × C) for N samples and C channels, with a small fixed amount of memory.</p>
+<p>My Milestone Three narrative described these as displayed values. In fact the plugin calculated them but never drew them. The final version shows them, and adds the two features from my code review plan that were still missing:</p>
+<ul>
+<li><strong>Live spectrum.</strong> A 4,096-point fast Fourier transform runs on the interface thread and is reduced to 28 third-octave bands, which suit how people hear pitch.</li>
+<li><strong>Overlap detection.</strong> Another track can be connected as a side-chain. The plugin compares the two spectra and lists up to three bands where both are prominent and similar in level, which is where instruments are most likely to hide each other.</li>
+</ul>
+<figure><img src="images/enhanced-editor.png" width="1020" height="800" alt="The final editor with three frequency bands highlighted and listed as overlaps." loading="lazy"><figcaption>Overlap detection with two synthetic tracks. Highlighted bands are strong in both.</figcaption></figure>
+<div class="scroll" tabindex="0" role="region" aria-label="Table: Task, Structure or algorithm, Cost, Why this choice"><table><thead><tr><th scope="col">Task</th><th scope="col">Structure or algorithm</th><th scope="col">Cost</th><th scope="col">Why this choice</th></tr></thead><tbody><tr><td>Three-band meter</td><td>One-pole filters</td><td>O(1) per sample</td><td>Light enough for the audio thread, but coarse</td></tr><tr><td>Passing audio to the display</td><td>Single-producer ring buffer</td><td>O(1) per sample</td><td>Never makes the audio thread wait</td></tr><tr><td>Spectrum</td><td>Fast Fourier transform</td><td>O(N log N) per update</td><td>Detailed, so it runs away from the audio thread</td></tr><tr><td>Ranking overlaps</td><td>Partial sort of B bands for the top K</td><td>O(B log K)</td><td>Only the top three are needed</td></tr></tbody></table></div>
+<p>The ring buffer involves the most important trade-off. When it is full, it drops new samples instead of waiting. The display may skip a moment, but the sound never does.</p>
+<h2 id="how-it-was-tested">How it was tested</h2>
+<p>Test tones at 44.1, 48, and 96 kHz confirm that the correct band responds at each rate and that a full-scale tone reads within half a decibel of zero. A two-thread test passes 200,000 values through the ring buffer and checks their order. For overlap detection, two synthetic tracks shared tones near 403 Hz and 2 kHz and each had a tone the other lacked. The plugin ranked the two shared tones highest, at 91 and 64 percent. It also listed a weaker 37 percent overlap at 320 Hz, the band beside the 403 Hz tone, where both tracks carried similar background noise.</p>
+<h2 id="course-outcomes">Course outcomes</h2>
+<p>This enhancement directly meets the outcome of <strong>designing and evaluating computing solutions using algorithmic principles</strong> while <strong>managing trade-offs</strong>. Each structure was chosen for the thread it runs on, and each result was checked against a known input. It also supports the outcome of using <strong>well-founded techniques to accomplish industry-specific goals</strong>, because finding frequency conflicts is a routine problem in mixing. I planned to cover this outcome here, and the added overlap detection completes the plan from my code review.</p>
+<h2 id="what-i-learned">What I learned</h2>
+<p>This work showed me that a calculation can be inexpensive without representing the quantity it claims to measure. I learned to evaluate whether an algorithm is both efficient and meaningful for the task. One challenge was preserving real-time performance while adding filter state, which I addressed with fixed-size arrays and coefficients calculated before playback.</p>
+<p>Another lesson was to recognize the limits of an estimate and document them rather than overstate the results. The gap between my earlier narrative and what the screen actually showed is a small example of the same problem: a description has to be checked against the running program, just as a measurement has to be checked against a known input.</p>
+<h2 id="remaining-limits">Remaining limits</h2>
+<p>Overlap detection compares levels. It is not a full model of human hearing, and it does not adjust any settings by itself. Below about 60 Hz, the bands are close to the resolution of the transform and are approximate. The plugin&#39;s &quot;Analyze + Apply&quot; assistant still uses fixed rules, not machine learning.</p>
+<nav class="pager" aria-label="Previous and next"><a href="enhancement-1.html">Previous: Software design</a><a href="enhancement-3.html">Next: Databases</a></nav></article><aside class="files" aria-label="Related files and pages"><h2>Files and pages</h2><ul><li><a href="files/documents/Enhancement_2_Algorithms_Narrative.docx">This narrative</a> <span>Word, 69 KB</span></li><li><a href="source-enhanced.html#source-analysis-maskingdetector-cpp">Read the final source</a></li><li><a href="files/downloads/aethermix-enhanced.zip">Final source and tests</a> <span>ZIP, 45 KB</span></li><li><a href="files/downloads/aethermix-milestone-three.zip">Milestone Three as submitted</a> <span>ZIP, 17 KB</span></li><li><a href="source-original.html">Read the original source</a></li></ul></aside></div>
+</main>
+<footer><div class="wrap"><p>Andrew Vinals. CS 499 Computer Science Capstone, December 2026.</p>
+<p><a href="https://github.com/AndrewVinals">GitHub profile</a></p></div></footer>
+</body>
+</html>

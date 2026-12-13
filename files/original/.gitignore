@@ -1,0 +1,11 @@
+build/
+out/
+.vs/
+.vscode/
+*.exe
+*.dll
+*.obj
+*.pdb
+*.lib
+*.vst3
+*.zip

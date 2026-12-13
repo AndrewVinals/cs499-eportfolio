@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Original artifact | Andrew Vinals</title>
+<meta name="description" content="AetherMix v0.2, the original audio plugin used as the capstone artifact.">
+<link rel="icon" href="images/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap"><a class="name" href="index.html">Andrew Vinals</a>
+<nav aria-label="Main"><a href="index.html">Self-assessment</a><a href="code-review.html">Code review</a><a href="artifact.html" aria-current="page">Original artifact</a><a href="enhancement-1.html">Software design</a><a href="enhancement-2.html">Algorithms</a><a href="enhancement-3.html">Databases</a><a href="outcomes.html">Outcomes</a></nav></div></header>
+<main id="main">
+<div class="wrap columns"><article><h1>The original artifact: AetherMix v0.2</h1>
+<p>AetherMix is an audio mixing plugin written in C++ with the JUCE framework. It loads inside a music production program and shapes a stereo track with three equalizer bands, saturation, compression, and level controls. This is the version from October 2026, before any capstone enhancement.</p>
+<figure><img src="images/original-editor.png" width="1020" height="690" alt="The original plugin window. A frequency curve fills the top panel and the lower control panel is empty."><figcaption>The original editor as it first opens. The lower panel should hold 11 knobs. They had no size until the window was resized, a fault found during testing in December.</figcaption></figure>
+<h2 id="starting-point">What it did, and what it lacked</h2>
+<p>The sound processing worked, and the final version still produces identical output for the same settings. Around it, one function did almost everything, memory was allocated while audio was running, the frequency readings did not measure frequency, settings could not be saved as presets, and there were no tests.</p>
+<h2 id="path">How it changed</h2>
+<ol class="steps">
+<li><a href="code-review.html">Code review</a><span>Problems identified and improvements planned</span></li>
+<li><a href="enhancement-1.html">Software design and engineering</a><span>Separate components, safe real-time processing, automated tests</span></li>
+<li><a href="enhancement-2.html">Algorithms and data structures</a><span>Live spectrum and detection of overlapping tracks</span></li>
+<li><a href="enhancement-3.html">Databases</a><span>Validated presets and analysis history in SQLite</span></li>
+</ol>
+<h2 id="about">About the project</h2>
+<p>AetherMix is an independent project built on JUCE. The "Analyze + Apply" button inside the plugin uses fixed rules, not machine learning.</p><nav class="pager" aria-label="Previous and next"><a href="code-review.html">Previous: Code review</a><a href="enhancement-1.html">Next: Software design</a></nav></article><aside class="files" aria-label="Related files and pages"><h2>Files and pages</h2><ul><li><a href="source-original.html">Read the original source</a></li><li><a href="files/downloads/aethermix-original.zip">Original source</a> <span>ZIP, 10 KB</span></li><li><a href="source-enhanced.html">Read the final source</a></li><li><a href="files/downloads/aethermix-enhanced.zip">Final source and tests</a> <span>ZIP, 45 KB</span></li></ul></aside></div>
+</main>
+<footer><div class="wrap"><p>Andrew Vinals. CS 499 Computer Science Capstone, December 2026.</p>
+<p><a href="https://github.com/AndrewVinals">GitHub profile</a></p></div></footer>
+</body>
+</html>

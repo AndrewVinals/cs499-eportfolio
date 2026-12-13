@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Code review | Andrew Vinals</title>
+<meta name="description" content="Code review of the original AetherMix audio plugin, with planned enhancements.">
+<link rel="icon" href="images/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap"><a class="name" href="index.html">Andrew Vinals</a>
+<nav aria-label="Main"><a href="index.html">Self-assessment</a><a href="code-review.html" aria-current="page">Code review</a><a href="artifact.html">Original artifact</a><a href="enhancement-1.html">Software design</a><a href="enhancement-2.html">Algorithms</a><a href="enhancement-3.html">Databases</a><a href="outcomes.html">Outcomes</a></nav></div></header>
+<main id="main">
+<div class="wrap columns"><article><h1>Code review</h1>
+<p>This review examines the original AetherMix v0.2 before any changes: what it does, where its structure, algorithms, and storage fall short, and what I planned to improve.</p>
+<p class="note">The recorded walkthrough will be linked here. The written review is below.</p>
+<h2 id="written-review">Written review</h2><h3 id="introduction">Introduction</h3>
+<p>For my CS 499 ePortfolio, I selected AetherMix, an audio processing application developed using C++ and the JUCE framework. The application provides audio processing functionality, including equalization, compression, saturation, gain adjustment, and basic automated mixing recommendations. My goal is to enhance the existing application to improve its performance, reliability, maintainability, and overall functionality.</p>
+<p>This code review evaluates the application&#39;s current implementation and identifies opportunities for improvement in three categories: software design and engineering, algorithms and data structures, and databases. These enhancements will demonstrate the technical knowledge and problem-solving skills I have developed throughout my computer science program.</p>
+<h3 id="software-design-and-engineering">Software Design and Engineering</h3>
+<p>The first area I reviewed was the application&#39;s software design and engineering. AetherMix uses separate classes for audio processing and the graphical user interface. The PluginProcessor.cpp file handles audio processing operations, while PluginEditor.cpp manages the user interface and interactive controls.</p>
+<p>Although this separation provides a foundation for maintainability, several improvements could make the application more modular and easier to expand. Currently, the processBlock() function handles multiple responsibilities, including audio filtering, compression, saturation, gain adjustment, and audio level monitoring. Combining these operations within one function makes the code more difficult to maintain and test independently.</p>
+<p>My planned enhancement is to separate these processing responsibilities into reusable components. I also plan to improve error handling, introduce additional automated testing, and refine the user interface to improve usability. For example, the current interface provides an EQ response preview, but it does not display real-time frequency analysis. Adding this functionality would provide users with more useful visual feedback.</p>
+<p>These improvements will demonstrate my ability to apply software engineering principles, develop maintainable applications, and create reliable software solutions that meet user requirements.</p>
+<h3 id="algorithms-and-data-structures">Algorithms and Data Structures</h3>
+<p>The second area I reviewed was algorithms and data structures. Audio processing applications require efficient algorithms because they must process audio continuously without introducing noticeable delays or interruptions.</p>
+<p>AetherMix currently uses digital filters, compression, and saturation algorithms to modify audio signals. However, the implementation presents opportunities for performance improvements. For example, the processBlock() function creates a copy of the audio buffer during processing and recalculates filter coefficients for each processing block. These operations may introduce unnecessary overhead, particularly when processing larger audio projects.</p>
+<p>My planned enhancements include optimizing memory management, reducing unnecessary calculations, and improving the efficiency of audio analysis algorithms. I also plan to implement more accurate frequency analysis and develop functionality to identify frequency masking between audio tracks.</p>
+<p>Frequency masking occurs when overlapping frequencies make individual instruments difficult to distinguish within a mix. Detecting these conflicts would allow the application to provide more useful recommendations for improving audio clarity.</p>
+<p>I will evaluate the performance of the original and enhanced implementations to determine whether these improvements reduce processing overhead and increase efficiency. These enhancements will demonstrate my understanding of algorithm optimization, data structures, computational efficiency, and problem-solving techniques.</p>
+<h3 id="databases">Databases</h3>
+<p>The third area I reviewed was database functionality. The current application uses JUCE&#39;s AudioProcessorValueTreeState to manage plugin parameters and save their values. Although this approach supports basic parameter persistence, the reviewed implementation does not include a dedicated database for managing presets, analysis results, or additional project information.</p>
+<p>My planned enhancement is to implement a structured database solution using SQLite. This database would allow the application to store and retrieve user presets, audio processing configurations, and analysis results.</p>
+<p>I plan to design database tables with appropriate relationships, implement reliable data retrieval methods, and ensure that stored information remains consistent and organized. I will also consider input validation and error handling to improve data integrity.</p>
+<p>For example, users could save customized mixing configurations and retrieve them later without manually adjusting every parameter. This would improve the application&#39;s usability while demonstrating practical database management skills.</p>
+<p>These enhancements will demonstrate my ability to design and implement database solutions, manage structured information, and integrate persistent storage into an existing software application.</p>
+<h3 id="course-outcomes-and-professional-development">Course Outcomes and Professional Development</h3>
+<p>The enhancements planned for AetherMix will demonstrate several important computer science competencies. Improving the application&#39;s architecture will highlight my ability to develop maintainable and reliable software. Optimizing its audio processing algorithms will demonstrate my ability to evaluate computational problems and implement efficient solutions. Adding database functionality will demonstrate my understanding of data management, storage, and retrieval.</p>
+<p>Throughout the enhancement process, I will also emphasize professional development practices, including documentation, testing, security considerations, and evaluating the effectiveness of implemented changes.</p>
+<p>I plan to use performance measurements, functional testing, and code comparisons to evaluate the success of my enhancements. This will allow me to demonstrate not only the improvements made to the application but also the technical reasoning behind my decisions.</p>
+<h3 id="conclusion">Conclusion</h3>
+<p>Overall, this code review identified several opportunities to improve AetherMix in software design and engineering, algorithms and data structures, and databases. Although the existing application provides a functional foundation for audio processing, its architecture, processing efficiency, and data management capabilities can be expanded.</p>
+<p>By implementing these enhancements, I aim to create a more efficient, maintainable, and reliable application while demonstrating the knowledge and skills I have gained throughout my computer science degree. This review will serve as the foundation for my remaining CS 499 ePortfolio enhancements.</p>
+<nav class="pager" aria-label="Previous and next"><a href="index.html">Previous: Self-assessment</a><a href="artifact.html">Next: Original artifact</a></nav></article><aside class="files" aria-label="Related files and pages"><h2>Files and pages</h2><ul><li><a href="files/documents/Written_Code_Review.docx">Written code review</a> <span>Word, 23 KB</span></li><li><a href="source-original.html">Code under review</a></li><li><a href="files/downloads/aethermix-original.zip">Original source</a> <span>ZIP, 10 KB</span></li></ul></aside></div>
+</main>
+<footer><div class="wrap"><p>Andrew Vinals. CS 499 Computer Science Capstone, December 2026.</p>
+<p><a href="https://github.com/AndrewVinals">GitHub profile</a></p></div></footer>
+</body>
+</html>

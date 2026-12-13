@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Original source code | Andrew Vinals</title>
+<meta name="description" content="AetherMix v0.2 before any enhancement, exactly as first committed in October 2026.">
+<link rel="icon" href="images/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap"><a class="name" href="index.html">Andrew Vinals</a>
+<nav aria-label="Main"><a href="index.html">Self-assessment</a><a href="code-review.html">Code review</a><a href="artifact.html">Original artifact</a><a href="enhancement-1.html">Software design</a><a href="enhancement-2.html">Algorithms</a><a href="enhancement-3.html">Databases</a><a href="outcomes.html">Outcomes</a></nav></div></header>
+<main id="main">
+<div class="wrap source"><h1>Original source code</h1><p>AetherMix v0.2 before any enhancement, exactly as first committed in October 2026.</p><p><a class="button" href="files/downloads/aethermix-original.zip">Download all files</a></p>
+<nav class="contents" aria-label="Files on this page"><ul><li><a href="#source-pluginprocessor-cpp">Source/PluginProcessor.cpp</a></li><li><a href="#source-pluginprocessor-h">Source/PluginProcessor.h</a></li><li><a href="#source-plugineditor-cpp">Source/PluginEditor.cpp</a></li><li><a href="#source-plugineditor-h">Source/PluginEditor.h</a></li><li><a href="#cmakelists-txt">CMakeLists.txt</a></li><li><a href="#readme-md">README.md</a></li></ul></nav>
+<section id="source-pluginprocessor-cpp"><h2>Source/PluginProcessor.cpp</h2><p><a href="files/original/Source/PluginProcessor.cpp" download>Download this file</a></p><pre tabindex="0" aria-label="Source/PluginProcessor.cpp"><code>#include &quot;PluginProcessor.h&quot;
+#include &quot;PluginEditor.h&quot;
+#include &lt;cmath&gt;
+
+static juce::AudioParameterFloatAttributes dbAttrs() { return {}; }
+
+juce::AudioProcessorValueTreeState::ParameterLayout AetherMixAudioProcessor::makeLayout() {
+    std::vector&lt;std::unique_ptr&lt;juce::RangedAudioParameter&gt;&gt; p;
+    auto add = [&amp;p](const char* id, const char* name, float lo, float hi, float initial, float step = 0.1f) {
+        p.push_back(std::make_unique&lt;juce::AudioParameterFloat&gt;(juce::ParameterID{id, 1}, name, juce::NormalisableRange&lt;float&gt;{lo, hi, step}, initial));
+    };
+    add(&quot;input&quot;, &quot;Input Gain dB&quot;, -24, 24, 0); add(&quot;output&quot;, &quot;Output Gain dB&quot;, -24, 24, 0);
+    add(&quot;low&quot;, &quot;Low Shelf dB&quot;, -18, 18, 0); add(&quot;mid&quot;, &quot;Mid Bell dB&quot;, -18, 18, 0); add(&quot;high&quot;, &quot;High Shelf dB&quot;, -18, 18, 0);
+    add(&quot;threshold&quot;, &quot;Compressor Threshold dB&quot;, -48, 0, -18); add(&quot;ratio&quot;, &quot;Compressor Ratio&quot;, 1, 12, 3);
+    add(&quot;attack&quot;, &quot;Attack ms&quot;, 1, 100, 15); add(&quot;release&quot;, &quot;Release ms&quot;, 10, 500, 120);
+    add(&quot;drive&quot;, &quot;Saturation Drive&quot;, 0, 1, 0, 0.01f); add(&quot;mix&quot;, &quot;Wet Mix Percent&quot;, 0, 100, 100, 1);
+    return {p.begin(), p.end()};
+}
+AetherMixAudioProcessor::AetherMixAudioProcessor()
+    : AudioProcessor(BusesProperties().withInput(&quot;Input&quot;, juce::AudioChannelSet::stereo(), true).withOutput(&quot;Output&quot;, juce::AudioChannelSet::stereo(), true)),
+      parameters(*this, nullptr, &quot;PARAMETERS&quot;, makeLayout()) {}
+
+bool AetherMixAudioProcessor::isBusesLayoutSupported(const BusesLayout&amp; b) const {
+    return b.getMainInputChannelSet() == juce::AudioChannelSet::stereo() &amp;&amp; b.getMainOutputChannelSet() == b.getMainInputChannelSet();
+}
+void AetherMixAudioProcessor::prepareToPlay(double sr, int block) {
+    currentSampleRate = sr;
+    juce::dsp::ProcessSpec spec{sr, static_cast&lt;juce::uint32&gt;(juce::jmax(1, block)), 2};
+    compressor.prepare(spec); compressor.reset();
+    juce::dsp::ProcessSpec mono{sr, static_cast&lt;juce::uint32&gt;(juce::jmax(1, block)), 1};
+    for (auto* bank : {&amp;lowFilters, &amp;midFilters, &amp;highFilters})
+        for (auto&amp; filter : *bank) { filter.prepare(mono); filter.reset(); }
+}
+void AetherMixAudioProcessor::processBlock(juce::AudioBuffer&lt;float&gt;&amp; buffer, juce::MidiBuffer&amp;) {
+    juce::ScopedNoDenormals noDenormals;
+    const int n = buffer.getNumSamples();
+    if (n == 0) return;
+    const auto value = [this](const char* id) { return parameters.getRawParameterValue(id)-&gt;load(); };
+    juce::AudioBuffer&lt;float&gt; original;
+    original.makeCopyOf(buffer);
+    float inSum = 0.0f, outSum = 0.0f, loSum = 0.0f, miSum = 0.0f, hiSum = 0.0f;
+    const int channels = juce::jmin(2, buffer.getNumChannels());
+    const auto lowCoeff = juce::dsp::IIR::Coefficients&lt;float&gt;::makeLowShelf(currentSampleRate, 150.0f, 0.7071f, juce::Decibels::decibelsToGain(value(&quot;low&quot;)));
+    const auto midCoeff = juce::dsp::IIR::Coefficients&lt;float&gt;::makePeakFilter(currentSampleRate, 1100.0f, 0.85f, juce::Decibels::decibelsToGain(value(&quot;mid&quot;)));
+    const auto highCoeff = juce::dsp::IIR::Coefficients&lt;float&gt;::makeHighShelf(currentSampleRate, 5500.0f, 0.7071f, juce::Decibels::decibelsToGain(value(&quot;high&quot;)));
+    compressor.setThreshold(value(&quot;threshold&quot;)); compressor.setRatio(value(&quot;ratio&quot;));
+    compressor.setAttack(value(&quot;attack&quot;)); compressor.setRelease(value(&quot;release&quot;));
+    const float inputGain = juce::Decibels::decibelsToGain(value(&quot;input&quot;));
+    const float outputGain = juce::Decibels::decibelsToGain(value(&quot;output&quot;));
+    const float drive = value(&quot;drive&quot;), wet = value(&quot;mix&quot;) / 100.0f;
+    for (int c = 0; c &lt; channels; ++c) {
+        *lowFilters[c].coefficients = *lowCoeff;
+        *midFilters[c].coefficients = *midCoeff;
+        *highFilters[c].coefficients = *highCoeff;
+        auto* data = buffer.getWritePointer(c);
+        for (int i = 0; i &lt; n; ++i) {
+            const float x = data[i];
+            inSum += x * x;
+            // Coarse spectral proxy used for transparent heuristic recommendations.
+            const float dx = i ? x - data[i-1] : 0.0f;
+            loSum += x*x; miSum += std::abs(x); hiSum += dx*dx;
+            float y = highFilters[c].processSample(midFilters[c].processSample(lowFilters[c].processSample(x * inputGain)));
+            if (drive &gt; 0.0001f) { const float k = 1.0f + 12.0f * drive; y = std::tanh(k * y) / std::tanh(k); }
+            data[i] = y;
+        }
+    }
+    juce::dsp::AudioBlock&lt;float&gt; block(buffer);
+    juce::dsp::ProcessContextReplacing&lt;float&gt; context(block);
+    compressor.process(context);
+    for (int c = 0; c &lt; channels; ++c) {
+        auto* data = buffer.getWritePointer(c);
+        const auto* dry = original.getReadPointer(c);
+        for (int i = 0; i &lt; n; ++i) {
+            data[i] = (wet * data[i] + (1.0f - wet) * dry[i]) * outputGain;
+            outSum += data[i] * data[i];
+        }
+    }
+    const float count = static_cast&lt;float&gt;(n * juce::jmax(1, channels));
+    inputRmsDb.store(juce::Decibels::gainToDecibels(std::sqrt(inSum/count), -100.0f));
+    outputRmsDb.store(juce::Decibels::gainToDecibels(std::sqrt(outSum/count), -100.0f));
+    lowEnergy.store(loSum/count); midEnergy.store(miSum/count); highEnergy.store(hiSum/count);
+}
+void AetherMixAudioProcessor::applyAssistantSuggestion() {
+    // Call only from the message thread. Deterministic, conservative starting points.
+    const float rms = inputRmsDb.load();
+    if (rms &lt;= -85.0f) return;
+    auto set = [this](const char* id, float v) {
+        if (auto* p = parameters.getParameter(id)) {
+            p-&gt;beginChangeGesture(); p-&gt;setValueNotifyingHost(p-&gt;convertTo0to1(v)); p-&gt;endChangeGesture();
+        }
+    };
+    set(&quot;threshold&quot;, juce::jlimit(-32.0f, -8.0f, rms - 6.0f));
+    set(&quot;ratio&quot;, 2.5f); set(&quot;attack&quot;, 20.0f); set(&quot;release&quot;, 140.0f);
+    set(&quot;low&quot;, 0.0f); set(&quot;mid&quot;, -1.5f); set(&quot;high&quot;, 0.5f);
+}
+void AetherMixAudioProcessor::getStateInformation(juce::MemoryBlock&amp; b) {
+    if (auto xml = parameters.copyState().createXml()) copyXmlToBinary(*xml, b);
+}
+void AetherMixAudioProcessor::setStateInformation(const void* d, int size) {
+    if (auto xml = getXmlFromBinary(d, size))
+        if (xml-&gt;hasTagName(parameters.state.getType())) parameters.replaceState(juce::ValueTree::fromXml(*xml));
+}
+juce::AudioProcessorEditor* AetherMixAudioProcessor::createEditor() { return new AetherMixAudioProcessorEditor(*this); }
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new AetherMixAudioProcessor(); }
+</code></pre></section>
+<section id="source-pluginprocessor-h"><h2>Source/PluginProcessor.h</h2><p><a href="files/original/Source/PluginProcessor.h" download>Download this file</a></p><pre tabindex="0" aria-label="Source/PluginProcessor.h"><code>#pragma once
+#include &lt;JuceHeader.h&gt;
+#include &lt;array&gt;
+#include &lt;atomic&gt;
+
+class AetherMixAudioProcessor final : public juce::AudioProcessor {
+public:
+    AetherMixAudioProcessor();
+    void prepareToPlay(double sampleRate, int samplesPerBlock) override;
+    void releaseResources() override {}
+    void processBlock(juce::AudioBuffer&lt;float&gt;&amp;, juce::MidiBuffer&amp;) override;
+    juce::AudioProcessorEditor* createEditor() override;
+    bool hasEditor() const override { return true; }
+    const juce::String getName() const override { return &quot;AetherMix&quot;; }
+    bool acceptsMidi() const override { return false; }
+    bool producesMidi() const override { return false; }
+    bool isMidiEffect() const override { return false; }
+    double getTailLengthSeconds() const override { return 0.0; }
+    int getNumPrograms() override { return 1; }
+    int getCurrentProgram() override { return 0; }
+    void setCurrentProgram(int) override {}
+    const juce::String getProgramName(int) override { return {}; }
+    void changeProgramName(int, const juce::String&amp;) override {}
+    void getStateInformation(juce::MemoryBlock&amp;) override;
+    void setStateInformation(const void*, int) override;
+    bool isBusesLayoutSupported(const BusesLayout&amp;) const override;
+    juce::AudioProcessorValueTreeState parameters;
+    std::atomic&lt;float&gt; inputRmsDb {-100.0f}, outputRmsDb {-100.0f}, lowEnergy {0.0f}, midEnergy {0.0f}, highEnergy {0.0f};
+    void applyAssistantSuggestion();
+private:
+    static juce::AudioProcessorValueTreeState::ParameterLayout makeLayout();
+    using Filter = juce::dsp::IIR::Filter&lt;float&gt;;
+    std::array&lt;Filter, 2&gt; lowFilters, midFilters, highFilters;
+    juce::dsp::Compressor&lt;float&gt; compressor;
+    juce::dsp::LinkwitzRileyFilter&lt;float&gt; analysisLow, analysisHigh;
+    double currentSampleRate = 44100.0;
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(AetherMixAudioProcessor)
+};
+</code></pre></section>
+<section id="source-plugineditor-cpp"><h2>Source/PluginEditor.cpp</h2><p><a href="files/original/Source/PluginEditor.cpp" download>Download this file</a></p><pre tabindex="0" aria-label="Source/PluginEditor.cpp"><code>#include &quot;PluginEditor.h&quot;
+#include &lt;cmath&gt;
+
+namespace {
+const auto bg = juce::Colour(0xff0d121b);
+const auto panel = juce::Colour(0xff182331);
+const auto cyan = juce::Colour(0xff52d5da);
+const auto orange = juce::Colour(0xffffad65);
+const auto muted = juce::Colour(0xff91a5ba);
+}
+
+AetherMixAudioProcessorEditor::AetherMixAudioProcessorEditor(AetherMixAudioProcessor&amp; p)
+    : AudioProcessorEditor(&amp;p), processor(p) {
+    setSize(1020, 690);
+    setResizable(true, true);
+    setResizeLimits(880, 610, 1500, 960);
+    heading.setText(&quot;AETHERMIX&quot;, juce::dontSendNotification);
+    heading.setFont(juce::Font(juce::FontOptions(29.0f, juce::Font::bold)));
+    heading.setColour(juce::Label::textColourId, juce::Colours::white);
+    addAndMakeVisible(heading);
+    subheading.setText(&quot;v0.2  /  EQ  /  DYNAMICS  /  COLOR&quot;, juce::dontSendNotification);
+    subheading.setColour(juce::Label::textColourId, muted);
+    addAndMakeVisible(subheading);
+    const std::pair&lt;const char*, const char*&gt; controls[] = {
+        {&quot;input&quot;, &quot;INPUT&quot;}, {&quot;output&quot;, &quot;OUTPUT&quot;}, {&quot;low&quot;, &quot;LOW&quot;}, {&quot;mid&quot;, &quot;MID&quot;}, {&quot;high&quot;, &quot;HIGH&quot;},
+        {&quot;threshold&quot;, &quot;THRESHOLD&quot;}, {&quot;ratio&quot;, &quot;RATIO&quot;}, {&quot;attack&quot;, &quot;ATTACK&quot;}, {&quot;release&quot;, &quot;RELEASE&quot;},
+        {&quot;drive&quot;, &quot;DRIVE&quot;}, {&quot;mix&quot;, &quot;WET MIX&quot;}
+    };
+    for (auto [id, name] : controls) {
+        auto slider = std::make_unique&lt;juce::Slider&gt;();
+        slider-&gt;setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+        slider-&gt;setTextBoxStyle(juce::Slider::TextBoxBelow, false, 78, 20);
+        slider-&gt;setColour(juce::Slider::rotarySliderFillColourId, cyan);
+        slider-&gt;setColour(juce::Slider::rotarySliderOutlineColourId, juce::Colour(0xff34475a));
+        slider-&gt;setColour(juce::Slider::thumbColourId, juce::Colours::white);
+        slider-&gt;setColour(juce::Slider::textBoxTextColourId, juce::Colours::white);
+        slider-&gt;setColour(juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
+        slider-&gt;setColour(juce::Slider::textBoxBackgroundColourId, panel);
+        auto label = std::make_unique&lt;juce::Label&gt;();
+        label-&gt;setText(name, juce::dontSendNotification);
+        label-&gt;setJustificationType(juce::Justification::centred);
+        label-&gt;setColour(juce::Label::textColourId, muted);
+        addAndMakeVisible(*slider);
+        addAndMakeVisible(*label);
+        attachments.push_back(std::make_unique&lt;Attachment&gt;(processor.parameters, id, *slider));
+        sliders.push_back(std::move(slider));
+        labels.push_back(std::move(label));
+    }
+    meters.setColour(juce::Label::textColourId, juce::Colours::white);
+    addAndMakeVisible(meters);
+    recommendation.setColour(juce::Label::textColourId, cyan);
+    recommendation.setText(&quot;Assistant v0.2: conservative rule-based settings (not machine learning).&quot;, juce::dontSendNotification);
+    recommendation.setFont(juce::Font(juce::FontOptions(13.0f)));
+    addAndMakeVisible(recommendation);
+    analyze.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff1b808c));
+    analyze.onClick = [this] {
+        if (processor.inputRmsDb.load() &gt; -85.0f) {
+            processor.applyAssistantSuggestion();
+            recommendation.setText(&quot;Applied starter EQ and compression. Compare by ear and level-match.&quot;, juce::dontSendNotification);
+        } else {
+            recommendation.setText(&quot;No audio detected. Start playback and try again.&quot;, juce::dontSendNotification);
+        }
+    };
+    addAndMakeVisible(analyze);
+    startTimerHz(15);
+}
+
+void AetherMixAudioProcessorEditor::paint(juce::Graphics&amp; g) {
+    g.fillAll(bg);
+    const float w = static_cast&lt;float&gt;(getWidth());
+    const float h = static_cast&lt;float&gt;(getHeight());
+    g.setColour(panel);
+    g.fillRoundedRectangle(20.0f, 108.0f, w - 40.0f, h * 0.40f, 12.0f);
+    g.fillRoundedRectangle(20.0f, h * 0.40f + 124.0f, w - 40.0f, h * 0.35f, 12.0f);
+    g.setColour(muted);
+    g.setFont(13.0f);
+    g.drawText(&quot;EQUALIZER  /  RESPONSE PREVIEW&quot;, 40, 115, 450, 20, juce::Justification::left);
+    g.drawText(&quot;DYNAMICS  /  SATURATION  /  GAIN&quot;, 40, static_cast&lt;int&gt;(h * 0.40f + 130), 450, 20, juce::Justification::left);
+    // This is a parameter-response preview, not an FFT or measured transfer function.
+    auto area = juce::Rectangle&lt;float&gt;(58.0f, 150.0f, w - 116.0f, h * 0.40f - 62.0f);
+    g.setColour(juce::Colour(0xff263b4b));
+    for (int i = 0; i &lt;= 8; ++i) {
+        const float x = area.getX() + area.getWidth() * static_cast&lt;float&gt;(i) / 8.0f;
+        g.drawVerticalLine(static_cast&lt;int&gt;(x), area.getY(), area.getBottom());
+    }
+    for (int i = -2; i &lt;= 2; ++i) {
+        const float y = area.getCentreY() + i * area.getHeight() / 6.0f;
+        g.drawHorizontalLine(static_cast&lt;int&gt;(y), area.getX(), area.getRight());
+    }
+    const auto value = [this](const char* id) { return processor.parameters.getRawParameterValue(id)-&gt;load(); };
+    const float low = value(&quot;low&quot;), mid = value(&quot;mid&quot;), high = value(&quot;high&quot;);
+    juce::Path response;
+    for (int i = 0; i &lt;= 300; ++i) {
+        const float t = static_cast&lt;float&gt;(i) / 300.0f;
+        const float logHz = std::log(20.0f) + t * std::log(1000.0f);
+        const float hz = std::exp(logHz);
+        const float lo = low / (1.0f + std::pow(hz / 150.0f, 2.0f));
+        const float md = mid * std::exp(-0.5f * std::pow(std::log(hz / 1100.0f) / 0.7f, 2.0f));
+        const float hi = high / (1.0f + std::pow(5500.0f / hz, 2.0f));
+        const float x = area.getX() + t * area.getWidth();
+        const float y = area.getCentreY() - juce::jlimit(-18.0f, 18.0f, lo + md + hi) * area.getHeight() / 40.0f;
+        if (i == 0) response.startNewSubPath(x, y); else response.lineTo(x, y);
+    }
+    g.setColour(cyan);
+    g.strokePath(response, juce::PathStrokeType(2.5f));
+    g.setColour(muted);
+    g.setFont(11.0f);
+    g.drawText(&quot;20 Hz&quot;, static_cast&lt;int&gt;(area.getX()), static_cast&lt;int&gt;(area.getBottom()) + 3, 65, 16, juce::Justification::left);
+    g.drawText(&quot;20 kHz&quot;, static_cast&lt;int&gt;(area.getRight()) - 65, static_cast&lt;int&gt;(area.getBottom()) + 3, 65, 16, juce::Justification::right);
+    g.setColour(orange);
+    g.drawText(&quot;Preview only • fixed EQ frequencies&quot;, static_cast&lt;int&gt;(area.getRight()) - 250, 115, 245, 20, juce::Justification::right);
+}
+
+void AetherMixAudioProcessorEditor::resized() {
+    const int w = getWidth(), h = getHeight();
+    heading.setBounds(30, 13, 360, 45);
+    subheading.setBounds(32, 61, 440, 24);
+    const int top = static_cast&lt;int&gt;(h * 0.40f + 154);
+    const int available = w - 76;
+    const int cols = 6;
+    const int cell = available / cols;
+    for (int i = 0; i &lt; static_cast&lt;int&gt;(sliders.size()); ++i) {
+        const int row = i / cols;
+        const int col = i % cols;
+        const int x = 38 + col * cell;
+        const int y = top + row * 104;
+        labels[static_cast&lt;size_t&gt;(i)]-&gt;setBounds(x, y, cell - 8, 18);
+        sliders[static_cast&lt;size_t&gt;(i)]-&gt;setBounds(x + 3, y + 17, cell - 14, 84);
+    }
+    meters.setBounds(32, h - 92, 510, 26);
+    recommendation.setBounds(32, h - 56, w - 60, 25);
+    analyze.setBounds(w - 212, h - 96, 180, 35);
+}
+
+void AetherMixAudioProcessorEditor::timerCallback() {
+    meters.setText(juce::String::formatted(&quot;INPUT  %.1f dBFS     OUTPUT  %.1f dBFS&quot;, processor.inputRmsDb.load(), processor.outputRmsDb.load()), juce::dontSendNotification);
+    repaint();
+}
+</code></pre></section>
+<section id="source-plugineditor-h"><h2>Source/PluginEditor.h</h2><p><a href="files/original/Source/PluginEditor.h" download>Download this file</a></p><pre tabindex="0" aria-label="Source/PluginEditor.h"><code>#pragma once
+#include &quot;PluginProcessor.h&quot;
+#include &lt;vector&gt;
+
+class AetherMixAudioProcessorEditor final : public juce::AudioProcessorEditor, private juce::Timer {
+public:
+    explicit AetherMixAudioProcessorEditor(AetherMixAudioProcessor&amp;);
+    ~AetherMixAudioProcessorEditor() override = default;
+    void paint(juce::Graphics&amp;) override;
+    void resized() override;
+private:
+    void timerCallback() override;
+    AetherMixAudioProcessor&amp; processor;
+    juce::Label heading, subheading, meters, recommendation;
+    juce::TextButton analyze {&quot;Analyze + Apply&quot;};
+    std::vector&lt;std::unique_ptr&lt;juce::Slider&gt;&gt; sliders;
+    std::vector&lt;std::unique_ptr&lt;juce::Label&gt;&gt; labels;
+    using Attachment = juce::AudioProcessorValueTreeState::SliderAttachment;
+    std::vector&lt;std::unique_ptr&lt;Attachment&gt;&gt; attachments;
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(AetherMixAudioProcessorEditor)
+};
+</code></pre></section>
+<section id="cmakelists-txt"><h2>CMakeLists.txt</h2><p><a href="files/original/CMakeLists.txt" download>Download this file</a></p><pre tabindex="0" aria-label="CMakeLists.txt"><code>cmake_minimum_required(VERSION 3.22)
+project(AetherMix VERSION 0.1.0 LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+include(FetchContent)
+FetchContent_Declare(JUCE GIT_REPOSITORY https://github.com/juce-framework/JUCE.git GIT_TAG 8.0.10 GIT_SHALLOW TRUE)
+FetchContent_MakeAvailable(JUCE)
+juce_add_plugin(AetherMix COMPANY_NAME &quot;Aether Audio&quot; BUNDLE_ID &quot;com.aetheraudio.aethermix&quot; PLUGIN_MANUFACTURER_CODE Aeth PLUGIN_CODE Aem1 FORMATS VST3 PRODUCT_NAME &quot;AetherMix&quot; IS_SYNTH FALSE NEEDS_MIDI_INPUT FALSE NEEDS_MIDI_OUTPUT FALSE COPY_PLUGIN_AFTER_BUILD FALSE)
+juce_generate_juce_header(AetherMix)
+target_compile_definitions(AetherMix PUBLIC JUCE_VST3_CAN_REPLACE_VST2=0)
+target_sources(AetherMix PRIVATE Source/PluginProcessor.cpp Source/PluginEditor.cpp)
+target_compile_definitions(AetherMix PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+target_link_libraries(AetherMix PRIVATE juce::juce_audio_utils juce::juce_dsp juce::juce_gui_extra juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+</code></pre></section>
+<section id="readme-md"><h2>README.md</h2><p><a href="files/original/README.md" download>Download this file</a></p><pre tabindex="0" aria-label="README.md"><code># AetherMix v0.1 — Neutron-inspired VST3 mixing suite
+
+An **original**, independently implemented JUCE/C++ audio plugin. It is not affiliated with or a copy of iZotope.
+
+## Status
+
+**Source project, not a precompiled DLL/VST3.** Initial implementation includes stereo input/output, three fixed-frequency EQ bands (low shelf 150 Hz, mid bell 1.1 kHz, high shelf 5.5 kHz), compressor, tanh saturation, wet/dry mix, meters, DAW automation and state persistence. The 'Analyze + Apply' button provides simple RMS-driven heuristics, **not machine learning**. It requires playback before use. The energy proxies are placeholders and are not a calibrated spectrum analyzer.
+
+## Windows build (Visual Studio 2022)
+
+Prerequisites: Visual Studio 2022 with **Desktop development with C++**, CMake 3.22+, Git, internet access on first configure.
+
+From PowerShell in this folder:
+
+```powershell
+cmake -S . -B build -G &quot;Visual Studio 17 2022&quot; -A x64
+cmake --build build --config Release --target AetherMix_VST3
+```
+
+CMake fetches JUCE 8.0.10 from GitHub at configure time. Locate the resulting `AetherMix.vst3` bundle under `build/AetherMix_artefacts/Release/VST3/` (or search the build directory for `AetherMix.vst3`). Copy the whole bundle into `C:\Program Files\Common Files\VST3\` and rescan VST3 plugins in Ableton Live 12.
+
+If CMake reports a compiler or SDK error, verify the Visual Studio C++ workload is installed. If Git download fails, check internet access.
+
+## Safety / limitations
+
+This is an early, untested source prototype; it has **not been compiled or tested in Ableton** in this environment. Use it on duplicate projects and turn down monitors during first tests. EQ filter coefficients are refreshed per block, which can click during rapid automation; the dry buffer currently allocates in `processBlock`, which is **not real-time safe** and should be replaced by a preallocated scratch buffer before serious use. The compressor uses a JUCE stereo processor; advanced sidechain, lookahead, oversampling, true-peak protection and loudness analysis are not implemented.
+
+## Roadmap
+
+1. v0.2: preallocated buffers, smoothed parameters, spectrum FFT, draggable EQ, gain reduction meter.
+2. v0.3: multiband compressor, dynamic EQ, transient shaping, stereo imaging, oversampling.
+3. v0.4: cross-track masking via inter-plugin communication, preset browser and undo.
+4. v0.5: ONNX Runtime instrument classifier and mix recommendations with user confirmation; dataset, licensing, model size and CPU budgets to be evaluated.
+5. v1.0: extensive DAW validation, regression tests, DSP quality benchmarks, installer and signed builds.
+
+## License
+
+Source is provided as a starting point. JUCE and any later ML model/dependencies have their own licensing terms; review commercial distribution obligations before shipping.
+</code></pre></section></div>
+</main>
+<footer><div class="wrap"><p>Andrew Vinals. CS 499 Computer Science Capstone, December 2026.</p>
+<p><a href="https://github.com/AndrewVinals">GitHub profile</a></p></div></footer>
+</body>
+</html>

@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Software design and engineering | Andrew Vinals</title>
+<meta name="description" content="Software design and engineering: enhancement 1 of the AetherMix audio plugin.">
+<link rel="icon" href="images/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap"><a class="name" href="index.html">Andrew Vinals</a>
+<nav aria-label="Main"><a href="index.html">Self-assessment</a><a href="code-review.html">Code review</a><a href="artifact.html">Original artifact</a><a href="enhancement-1.html" aria-current="page">Software design</a><a href="enhancement-2.html">Algorithms</a><a href="enhancement-3.html">Databases</a><a href="outcomes.html">Outcomes</a></nav></div></header>
+<main id="main">
+<div class="wrap columns"><article><h1 id="enhancement-one-software-design-and-engineering">Enhancement One: Software Design and Engineering</h1>
+<h2 id="the-artifact">The artifact</h2>
+<p>AetherMix is a stereo audio mixing plugin written in C++ with the JUCE framework. It runs inside a digital audio workstation and provides three-band equalization, saturation, compression, gain, and wet/dry mixing. The version used as the original artifact, v0.2, was created in October 2026. I enhanced it for Milestone Two in November 2026 and refined it for this portfolio in December 2026.</p>
+<h2 id="why-i-selected-it">Why I selected it</h2>
+<p>I selected AetherMix because it connects my interest in audio software with practical software engineering, and because real-time audio is demanding. The host calls the plugin many times each second, and a late answer is an audible click. That makes structure, memory use, and error handling visible in a way they are not in many programs. It demonstrates object-oriented C++, digital signal processing, parameter management, user interface work, and testing.</p>
+<h2 id="what-i-improved">What I improved</h2>
+<p><strong>For Milestone Two</strong>, I focused on reliability. I replaced a temporary audio buffer that was created on every callback with one prepared ahead of playback. I corrected an analysis calculation that compared an unprocessed sample with one the equalizer had already changed. I also added handling for empty buffers, invalid sample rates, and invalid saved state.</p>
+<p><strong>For the final version</strong>, the enhanced code was compiled and measured for the first time, and the results led to further changes:</p>
+<ul>
+<li><strong>Structure.</strong> One function handled filtering, saturation, compression, gain, and metering. These are now separate components, with one shared table that defines every parameter for the audio engine, the interface, and the database.</li>
+<li><strong>Real-time safety.</strong> Milestone Two removed only one of 13 memory allocations in each callback, because the filter design step still made 12. The final version makes none.</li>
+<li><strong>Oversized blocks.</strong> Milestone Two skipped all effects if the host sent a larger block than promised. The final version processes it in smaller pieces, with identical results.</li>
+<li><strong>Interface.</strong> All 11 knobs were invisible when the editor opened and appeared only after the window was resized, because the layout ran before the knobs existed. This affected the original and all three milestone versions. The layout is now applied last, and a test checks it at three window sizes.</li>
+<li><strong>Testing.</strong> Automated tests now cover the processing, analysis, database, saved state, and interface, and load the finished plugin in a VST3 test host.</li>
+</ul>
+<figure><img src="images/original-editor.png" width="1020" height="690" alt="The original editor window. The lower panel, where the knobs should be, is empty." loading="lazy"><figcaption>The original editor as it first opens. The control panel is empty because the knobs have no size.</figcaption></figure>
+<figure><img src="images/enhanced-editor.png" width="1020" height="800" alt="The final editor window showing 11 knobs, a frequency spectrum, and preset controls." loading="lazy"><figcaption>The final editor, rendered from the compiled plugin with synthetic test tones.</figcaption></figure>
+<div class="scroll" tabindex="0" role="region" aria-label="Table: Measurement, Original, Final"><table><thead><tr><th scope="col">Measurement</th><th scope="col">Original</th><th scope="col">Final</th></tr></thead><tbody><tr><td>Memory allocations per callback</td><td>13</td><td>0</td></tr><tr><td>Time per sample frame, 64-sample blocks</td><td>73.5 ns</td><td>64.9 ns</td></tr><tr><td>Time per sample frame, 1,024-sample blocks</td><td>59.9 ns</td><td>61.2 ns</td></tr><tr><td>Audio output with settings held constant</td><td>reference</td><td>identical</td></tr></tbody></table></div>
+<p>Times are the middle of three median results on one Windows computer. The final version is about 12 percent faster with small blocks and about 2 percent slower with large ones, where it also does new work for the spectrum display. I therefore describe this as a gain in predictability rather than in overall speed.</p>
+<h2 id="course-outcomes">Course outcomes</h2>
+<p>This enhancement met the outcomes I planned for it. It uses <strong>well-founded techniques and tools</strong> to deliver a solution with industry value: separated components, automated regression tests, and allocation tracking. It <strong>manages design trade-offs</strong>, such as choosing predictable timing over maximum speed. It also supports a <strong>security mindset</strong> by treating saved session data as untrusted, rejecting unknown parameters and limiting every value to its valid range. The code review, change history, and this narrative support <strong>professional communication</strong>.</p>
+<h2 id="what-i-learned">What I learned</h2>
+<p>Enhancing this artifact helped me think beyond whether a feature works and consider how it behaves under real-time constraints. One challenge was preserving the original dry signal for mixing without repeatedly creating a buffer. Another was tracing the data flow closely enough to notice that a calculation was reading samples after they had been changed.</p>
+<p>In Milestone Two, I wrote that code-level improvements need to be distinguished from verified ones, because I had only completed source-level checks. Building the project confirmed how much that distinction matters. The source checks passed, yet most of the allocations remained and the main controls could not be seen. Neither problem was visible in the text of the code. Both were obvious as soon as the program was run and measured.</p>
+<h2 id="remaining-limits">Remaining limits</h2>
+<p>The plugin has been tested in an automated VST3 host but not yet in a commercial workstation such as Ableton Live. Changes to the equalizer, compressor, and drive take effect once per block, so very fast automation may still be audible.</p>
+<nav class="pager" aria-label="Previous and next"><a href="artifact.html">Previous: Original artifact</a><a href="enhancement-2.html">Next: Algorithms</a></nav></article><aside class="files" aria-label="Related files and pages"><h2>Files and pages</h2><ul><li><a href="files/documents/Enhancement_1_Software_Engineering_Narrative.docx">This narrative</a> <span>Word, 92 KB</span></li><li><a href="source-enhanced.html#source-dsp-channelstrip-cpp">Read the final source</a></li><li><a href="files/downloads/aethermix-enhanced.zip">Final source and tests</a> <span>ZIP, 45 KB</span></li><li><a href="files/downloads/aethermix-milestone-two.zip">Milestone Two as submitted</a> <span>ZIP, 17 KB</span></li><li><a href="source-original.html">Read the original source</a></li></ul></aside></div>
+</main>
+<footer><div class="wrap"><p>Andrew Vinals. CS 499 Computer Science Capstone, December 2026.</p>
+<p><a href="https://github.com/AndrewVinals">GitHub profile</a></p></div></footer>
+</body>
+</html>
